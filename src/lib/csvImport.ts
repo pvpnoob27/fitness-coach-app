@@ -15,10 +15,10 @@ const EXERCISE_NAME_ALIASES: Record<string, string> = {
   liegestütze: "pushups-classic",
   "decline-liegestütz": "pushups-classic",
   dips: "dips-chest",
-  "sitzende dip-maschine": "dips-triceps",
+  "sitzende dip-maschine": "seated-dip-machine",
   "maschinen-brustfly": "butterfly-machine",
   brustdrücken: "chest-press-machine",
-  "iso-laterales bankdrücken": "chest-press-machine",
+  "iso-laterales bankdrücken": "iso-lateral-bench-press",
   bankdrücken: "bench-press-barbell",
   "bankdrücken mit kurzhanteln": "flat-db-press",
   "schrägbankdrücken mit kurzhanteln": "incline-db-press",
@@ -28,6 +28,8 @@ const EXERCISE_NAME_ALIASES: Record<string, string> = {
   "sitzendes kabelrudern": "seated-cable-row-close",
   "breitgriff sitzendes kabelrudern": "seated-cable-row-wide",
   maschinenrudern: "chest-supported-row",
+  "iso-laterales hochrudern": "iso-lateral-high-row",
+  kurzhantelbankzug: "db-bench-row",
   "t-bar ruderzug": "t-bar-row",
   "klimmzüge": "pullups-wide",
   "klimmzüge mit weitem griff": "pullups-wide",
@@ -37,7 +39,7 @@ const EXERCISE_NAME_ALIASES: Record<string, string> = {
   "horizontale beinpresse": "leg-press-horizontal",
   "wadenheben mit maschine": "standing-calf-raise",
   "sitzende wadenheben": "seated-calf-raise",
-  "maschinen-wadenpresse": "standing-calf-raise",
+  "maschinen-wadenpresse": "calf-press-machine",
   "liegende beinbeuger": "leg-curl-lying",
   "sitzender beinbeuger": "leg-curl-seated",
   hüftadduktion: "hip-adductor-machine",
@@ -55,17 +57,28 @@ const EXERCISE_NAME_ALIASES: Record<string, string> = {
   trizepsdrücken: "tricep-pushdown-bar",
   "trizeps-seil-drücken": "tricep-pushdown-rope",
   "kabel-trizepsstrecken über kopf": "overhead-tricep-rope",
+  "maschinen-trizepsstrecken": "tricep-extension-machine",
   "liegende trizeps-extension": "skullcrushers-ez",
   "maschinen-bizeps-curl": "preacher-curl-machine",
   "scott-curl": "preacher-curl-machine",
   "kabel-bizepscurl": "cable-curl-bar",
   "einarmiges kabel-bizepscurl": "cable-curl-bar",
   "schrägbank-kurzhantelcurl": "incline-db-curl",
-  "schrägbank hammer curls": "hammer-curls-db",
+  "schrägbank hammer curls": "incline-hammer-curl",
   "maschine sitzender crunch": "ab-crunch-machine",
-  "sit-ups": "plank-forearm",
-  "negativ-sit-up": "plank-forearm",
+  rumpfrotationsmaschine: "torso-rotation-machine",
+  "sit-ups": "decline-situp",
+  "negativ-sit-up": "decline-situp",
   "farmer-gang": "farmers-walk",
+  laufen: "cardio-running",
+  schwimmen: "cardio-swimming",
+  rudergerät: "cardio-rowing",
+  treppe: "cardio-stairmaster",
+  boxen: "cardio-boxing",
+  fußball: "cardio-football",
+  skifahren: "cardio-skiing",
+  "schlitten schieben": "cardio-sled-push",
+  radfahren: "cardio-cycling",
 };
 
 function normalizeKey(value: string): string {
@@ -74,9 +87,12 @@ function normalizeKey(value: string): string {
 
 function guessMuscleGroup(name: string): MuscleGroup {
   const n = name.toLowerCase();
+  if (/laufen|schwimmen|boxen|fußball|skifahren|treppe|rudergerät|radfahr|ergometer|schlitten|joggen|cardio/.test(n)) {
+    return "cardio";
+  }
   if (/brust|bankdrück|fly|liegestütz|pec/.test(n)) return "brust";
   if (/lat|ruder|klimmzug|rücken|shrug|schulterheben|bankzug/.test(n)) return "ruecken";
-  if (/bein|waden|hüft|kniebeug|squat|ausfallschritt|addukt|abdukt|treppe/.test(n)) return "beine";
+  if (/bein|waden|hüft|kniebeug|squat|ausfallschritt|addukt|abdukt/.test(n)) return "beine";
   if (/schulter|seitheben|reverse fly|overhead|ohp/.test(n)) return "schultern";
   if (/bizeps|trizeps|curl|dip/.test(n)) return "arme";
   if (/bauch|crunch|sit-up|rumpf|plank|core/.test(n)) return "core";

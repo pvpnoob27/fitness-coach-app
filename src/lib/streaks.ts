@@ -1,4 +1,5 @@
 import type { StreakMode, StreakStats, WorkoutExerciseLog, WorkoutSession } from "@/types";
+import { formatDuration } from "@/lib/format";
 
 export function toDateKey(date: Date): string {
   const y = date.getFullYear();
@@ -207,6 +208,7 @@ export interface LastPerformance {
   bestWeight: number;
   bestReps: number;
   summary: string;
+  lastNote?: string;
   sets: WorkoutExerciseLog["sets"];
 }
 
@@ -219,6 +221,16 @@ export function getLastExercisePerformance(
     (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
   );
 
+  // Also find the most recent non-empty note for this exercise
+  let latestNote: string | undefined;
+  for (const session of sorted) {
+    const match = session.exercises.find((e) => e.exerciseId === exerciseId);
+    if (match?.notes && match.notes.trim()) {
+      latestNote = match.notes.trim();
+      break;
+    }
+  }
+
   for (const session of sorted) {
     const match = session.exercises.find((e) => e.exerciseId === exerciseId);
     if (match) {
@@ -227,17 +239,28 @@ export function getLastExercisePerformance(
 
       let bestWeight = 0;
       let bestReps = 0;
+      let totalDistance = 0;
+      let totalDuration = 0;
       for (const s of completedSets) {
         if (s.weight > bestWeight || (s.weight === bestWeight && s.reps > bestReps)) {
           bestWeight = s.weight;
           bestReps = s.reps;
         }
+        if (s.distance && s.distance > 0) totalDistance += s.distance;
+        if (s.durationSeconds && s.durationSeconds > 0) totalDuration += s.durationSeconds;
       }
 
-      const summary =
-        bestWeight > 0
-          ? `${completedSets.length}×${bestReps} @ ${bestWeight} ${unit}`
-          : `${completedSets.length}×${bestReps} Wdh.`;
+      let summary: string;
+      if (bestWeight > 0) {
+        summary = `${completedSets.length}×${bestReps} @ ${bestWeight} ${unit}`;
+      } else if (totalDistance > 0 || totalDuration > 0) {
+        const parts: string[] = [];
+        if (totalDistance > 0) parts.push(`${Math.round(totalDistance * 100) / 100} km`);
+        if (totalDuration > 0) parts.push(formatDuration(totalDuration));
+        summary = parts.join(" · ");
+      } else {
+        summary = `${completedSets.length}×${bestReps} Wdh.`;
+      }
 
       return {
         date: session.completedAt,
@@ -245,6 +268,7 @@ export function getLastExercisePerformance(
         bestWeight,
         bestReps,
         summary,
+        lastNote: latestNote,
         sets: completedSets,
       };
     }

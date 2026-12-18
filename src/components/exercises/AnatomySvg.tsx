@@ -20,6 +20,12 @@ export function AnatomySvg({
     if (primary === "ganzkoerper") {
       return { fill: "var(--accent)", opacity: 0.85 };
     }
+    if (primary === "cardio") {
+      if (group === "beine" || group === "core") {
+        return { fill: "var(--accent)", opacity: 0.9 };
+      }
+      return { fill: "var(--accent-secondary)", opacity: 0.65 };
+    }
     if (primary === group) {
       return { fill: "var(--accent)", opacity: 0.96 };
     }

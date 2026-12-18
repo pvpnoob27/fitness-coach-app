@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Activity,
   Check,
   Clock,
   Dumbbell,
@@ -11,6 +12,7 @@ import {
   Play,
   Plus,
   Save,
+  StickyNote,
   Trash2,
   X,
 } from "lucide-react";
@@ -102,28 +104,52 @@ export default function WorkoutPage() {
 
   const buildExerciseLog = (ex: Exercise): WorkoutExerciseLog => {
     const last = getLastExercisePerformance(workouts, ex.id, unit);
+    const lastLooksCardio = Boolean(
+      last &&
+        last.bestWeight === 0 &&
+        last.bestReps === 0 &&
+        last.sets.some((s) => (s.distance ?? 0) > 0 || (s.durationSeconds ?? 0) > 0)
+    );
+    const isCardio = ex.muscleGroup === "cardio" || lastLooksCardio;
     const baseWeight = last?.bestWeight ?? 0;
     const baseReps = last?.bestReps ?? 10;
+
     const initialSets: WorkoutSet[] =
       last && last.sets.length > 0
         ? last.sets.map((s) => ({
             id: generateId("set"),
             weight: s.weight,
             reps: s.reps,
+            distance: s.distance ?? null,
+            durationSeconds: s.durationSeconds ?? null,
             rpe: null,
             completed: false,
           }))
-        : [
-            { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
-            { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
-            { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
-          ];
+        : isCardio
+          ? [
+              {
+                id: generateId("set"),
+                weight: 0,
+                reps: 0,
+                distance: 0,
+                durationSeconds: 0,
+                rpe: null,
+                completed: false,
+              },
+            ]
+          : [
+              { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
+              { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
+              { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
+            ];
 
     return {
       id: generateId("wex"),
       exerciseId: ex.id,
       exerciseName: ex.name,
       muscleGroup: ex.muscleGroup,
+      trackingMode: isCardio ? "cardio" : "strength",
+      notes: "",
       sets: initialSets,
     };
   };
@@ -180,6 +206,39 @@ export default function WorkoutPage() {
     );
   };
 
+  const updateExerciseNotes = (logId: string, notes: string) => {
+    setActiveDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            exercises: prev.exercises.map((e) => (e.id === logId ? { ...e, notes } : e)),
+          }
+        : null
+    );
+  };
+
+  const toggleExerciseMode = (logId: string) => {
+    setActiveDraft((prev) =>
+      prev
+        ? {
+            ...prev,
+            exercises: prev.exercises.map((e) =>
+              e.id === logId
+                ? {
+                    ...e,
+                    trackingMode:
+                      (e.trackingMode ?? (e.muscleGroup === "cardio" ? "cardio" : "strength")) ===
+                      "cardio"
+                        ? "strength"
+                        : "cardio",
+                  }
+                : e
+            ),
+          }
+        : null
+    );
+  };
+
   const addSet = (logId: string) => {
     setActiveDraft((prev) => {
       if (!prev) return null;
@@ -188,14 +247,18 @@ export default function WorkoutPage() {
         exercises: prev.exercises.map((ex) => {
           if (ex.id !== logId) return ex;
           const lastSet = ex.sets[ex.sets.length - 1];
+          const isCardio =
+            (ex.trackingMode ?? (ex.muscleGroup === "cardio" ? "cardio" : "strength")) === "cardio";
           return {
             ...ex,
             sets: [
               ...ex.sets,
               {
                 id: generateId("set"),
-                weight: lastSet?.weight ?? 0,
-                reps: lastSet?.reps ?? 10,
+                weight: isCardio ? 0 : (lastSet?.weight ?? 0),
+                reps: isCardio ? 0 : (lastSet?.reps ?? 10),
+                distance: isCardio ? (lastSet?.distance ?? 0) : null,
+                durationSeconds: isCardio ? (lastSet?.durationSeconds ?? 0) : null,
                 rpe: null,
                 completed: false,
               },
@@ -275,6 +338,7 @@ export default function WorkoutPage() {
     const cleanedExercises = activeDraft.exercises
       .map((ex) => ({
         ...ex,
+        notes: ex.notes?.trim() || undefined,
         sets: ex.sets.filter((s) => s.completed),
       }))
       .filter((ex) => ex.sets.length > 0);
@@ -571,38 +635,83 @@ export default function WorkoutPage() {
         <div className="space-y-4">
           {activeDraft.exercises.map((exLog) => {
             const lastPerf = getLastExercisePerformance(workouts, exLog.exerciseId, unit);
+            const isCardioMode =
+              (exLog.trackingMode ?? (exLog.muscleGroup === "cardio" ? "cardio" : "strength")) ===
+              "cardio";
             return (
               <div
                 key={exLog.id}
                 className="rounded-3xl border border-border bg-surface p-4 sm:p-5"
               >
                 <div className="mb-3 flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <span className="text-[11px] font-semibold text-accent">
                       {MUSCLE_GROUP_LABELS[exLog.muscleGroup]}
                     </span>
                     <h3 className="text-base font-bold text-text-primary sm:text-lg">
                       {exLog.exerciseName}
                     </h3>
-                    {lastPerf ? (
-                      <p className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text-secondary">
-                        <History className="h-3.5 w-3.5 text-accent" />
-                        Letztes Mal: <strong className="text-text-primary">{lastPerf.summary}</strong>
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-xs text-text-muted">
-                        Premiere — noch keine vorherige Leistung geloggt
-                      </p>
-                    )}
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                      {lastPerf ? (
+                        <p className="inline-flex items-center gap-1.5 rounded-lg bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text-secondary">
+                          <History className="h-3.5 w-3.5 text-accent" />
+                          Letztes Mal: <strong className="text-text-primary">{lastPerf.summary}</strong>
+                        </p>
+                      ) : (
+                        <p className="text-xs text-text-muted">
+                          Premiere — noch keine vorherige Leistung geloggt
+                        </p>
+                      )}
+                      {lastPerf?.lastNote && (
+                        <p className="inline-flex items-center gap-1.5 rounded-lg border border-accent/25 bg-accent-soft px-2.5 py-1 text-xs text-text-primary">
+                          <StickyNote className="h-3.5 w-3.5 shrink-0 text-accent" />
+                          <span className="truncate">Notiz: „{lastPerf.lastNote}“</span>
+                        </p>
+                      )}
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => removeExercise(exLog.id)}
-                    className="rounded-xl p-2 text-text-muted hover:bg-danger/10 hover:text-danger"
-                    title="Übung entfernen"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleExerciseMode(exLog.id)}
+                      title="Zwischen Kraft (kg/Reps) und Cardio (km/Min) wechseln"
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                        isCardioMode
+                          ? "border-accent bg-accent-soft text-accent"
+                          : "border-border bg-surface-elevated text-text-secondary hover:border-accent"
+                      }`}
+                    >
+                      {isCardioMode ? (
+                        <>
+                          <Activity className="h-3.5 w-3.5" /> Cardio
+                        </>
+                      ) : (
+                        <>
+                          <Dumbbell className="h-3.5 w-3.5" /> Kraft
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeExercise(exLog.id)}
+                      className="rounded-xl p-2 text-text-muted hover:bg-danger/10 hover:text-danger"
+                      title="Übung entfernen"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Per-Exercise Note Input */}
+                <div className="mb-3 flex items-center gap-2 rounded-xl border border-border/80 bg-surface-elevated/50 px-3 py-1.5">
+                  <StickyNote className="h-3.5 w-3.5 shrink-0 text-text-muted" />
+                  <input
+                    type="text"
+                    value={exLog.notes ?? ""}
+                    onChange={(e) => updateExerciseNotes(exLog.id, e.target.value)}
+                    placeholder="Übungs-Notiz (z. B. Sitzhöhe 4, Griff, Technik-Hinweis)..."
+                    className="w-full bg-transparent text-xs text-text-primary placeholder:text-text-muted outline-none"
+                  />
                 </div>
 
                 {/* Sets Table */}
@@ -617,8 +726,8 @@ export default function WorkoutPage() {
 
                   <div className="grid grid-cols-[2.6rem_1fr_1fr_4rem_2.6rem_2rem] items-center gap-2 px-1 text-[11px] font-bold tracking-wider text-text-muted uppercase">
                     <span>Typ</span>
-                    <span>Gewicht ({unit})</span>
-                    <span>Reps</span>
+                    <span>{isCardioMode ? "Distanz (km)" : `Gewicht (${unit})`}</span>
+                    <span>{isCardioMode ? "Zeit (Min)" : "Reps"}</span>
                     <span>RPE</span>
                     <span className="text-center">Done</span>
                     <span />
@@ -631,6 +740,10 @@ export default function WorkoutPage() {
                       SET_TYPE_ORDER[
                         (SET_TYPE_ORDER.indexOf(currentType) + 1) % SET_TYPE_ORDER.length
                       ];
+                    const durationMins =
+                      s.durationSeconds && s.durationSeconds > 0
+                        ? Math.round((s.durationSeconds / 60) * 10) / 10
+                        : 0;
 
                     return (
                       <div
@@ -650,26 +763,57 @@ export default function WorkoutPage() {
                           {currentType === "normal" ? idx + 1 : meta.short}
                         </button>
 
-                      <input
-                        type="number"
-                        step="0.5"
-                        min={0}
-                        value={s.weight}
-                        onChange={(e) =>
-                          updateSet(exLog.id, s.id, { weight: Number(e.target.value) })
-                        }
-                        className="w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-text-primary outline-none focus:border-accent"
-                      />
+                        {isCardioMode ? (
+                          <>
+                            <input
+                              type="number"
+                              step="0.1"
+                              min={0}
+                              value={s.distance ?? 0}
+                              onChange={(e) =>
+                                updateSet(exLog.id, s.id, {
+                                  distance: Math.max(0, Number(e.target.value)),
+                                })
+                              }
+                              className="w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-text-primary outline-none focus:border-accent"
+                            />
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0}
+                              value={durationMins}
+                              onChange={(e) =>
+                                updateSet(exLog.id, s.id, {
+                                  durationSeconds: Math.max(0, Math.round(Number(e.target.value) * 60)),
+                                })
+                              }
+                              className="w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-text-primary outline-none focus:border-accent"
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <input
+                              type="number"
+                              step="0.5"
+                              min={0}
+                              value={s.weight}
+                              onChange={(e) =>
+                                updateSet(exLog.id, s.id, { weight: Number(e.target.value) })
+                              }
+                              className="w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-text-primary outline-none focus:border-accent"
+                            />
 
-                      <input
-                        type="number"
-                        min={0}
-                        value={s.reps}
-                        onChange={(e) =>
-                          updateSet(exLog.id, s.id, { reps: Number(e.target.value) })
-                        }
-                        className="w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-text-primary outline-none focus:border-accent"
-                      />
+                            <input
+                              type="number"
+                              min={0}
+                              value={s.reps}
+                              onChange={(e) =>
+                                updateSet(exLog.id, s.id, { reps: Number(e.target.value) })
+                              }
+                              className="w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-text-primary outline-none focus:border-accent"
+                            />
+                          </>
+                        )}
 
                       <select
                         value={s.rpe ?? ""}

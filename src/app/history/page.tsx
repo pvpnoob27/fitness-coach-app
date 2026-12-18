@@ -12,10 +12,12 @@ import {
   Sparkles,
   StickyNote,
   Trash2,
+  TrendingUp,
   Trophy,
   Upload,
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
+import { ExerciseProgressChart } from "@/components/history/ExerciseProgressChart";
 import {
   MUSCLE_GROUP_LABELS,
   formatDuration,
@@ -30,6 +32,7 @@ export default function HistoryPage() {
   const { workouts, user, deleteWorkoutSession, loadDemoData } = useApp();
   const unit = user?.weightUnit ?? "kg";
 
+  const [viewMode, setViewMode] = useState<"calendar" | "charts">("calendar");
   const [viewMonth, setViewMonth] = useState(() => {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
@@ -105,6 +108,36 @@ export default function HistoryPage() {
         </div>
       </div>
 
+      {/* View Mode Switcher */}
+      <div className="flex gap-1.5 rounded-2xl border border-border bg-surface p-1.5">
+        <button
+          type="button"
+          onClick={() => setViewMode("calendar")}
+          className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+            viewMode === "calendar"
+              ? "bg-accent text-accent-foreground shadow-sm"
+              : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
+          }`}
+        >
+          <CalendarDays className="h-4 w-4" /> Kalender & Verlauf
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode("charts")}
+          className={`flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+            viewMode === "charts"
+              ? "bg-accent text-accent-foreground shadow-sm"
+              : "text-text-secondary hover:bg-surface-hover hover:text-text-primary"
+          }`}
+        >
+          <TrendingUp className="h-4 w-4" /> Fortschritts-Charts & 1RM
+        </button>
+      </div>
+
+      {viewMode === "charts" ? (
+        <ExerciseProgressChart workouts={workouts} unit={unit} />
+      ) : (
+        <>
       {/* Calendar Card */}
       <section className="rounded-3xl border border-border bg-surface p-5">
         <div className="mb-4 flex items-center justify-between">
@@ -357,6 +390,8 @@ export default function HistoryPage() {
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

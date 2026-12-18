@@ -8,6 +8,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardPaste,
+  Download,
   FileSpreadsheet,
   Info,
   Loader2,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
 import { detectLbsWeights, parseWorkoutCSV } from "@/lib/csvImport";
+import { downloadWorkoutsCSV } from "@/lib/csvExport";
 import { formatDuration, formatShortDate } from "@/lib/format";
 
 export function CsvImportPanel() {
@@ -104,7 +106,30 @@ export function CsvImportPanel() {
     setImportResult(null);
   };
 
+  const totalLoggedSets = useMemo(
+    () => workouts.reduce((acc, w) => acc + (w.totalSets || 0), 0),
+    [workouts]
+  );
+
+  const handleExport = () => {
+    if (workouts.length === 0) {
+      pushToast({
+        title: "Keine Workouts zum Exportieren",
+        description: "Logge oder importiere zuerst mindestens ein Workout.",
+        type: "info",
+      });
+      return;
+    }
+    downloadWorkoutsCSV(workouts);
+    pushToast({
+      title: "CSV-Backup heruntergeladen",
+      description: `${workouts.length} Workouts (${totalLoggedSets} Sätze) exportiert.`,
+      type: "success",
+    });
+  };
+
   return (
+    <div className="space-y-5">
     <div className="space-y-5 rounded-3xl border border-border bg-surface p-5 sm:p-6">
       <div>
         <h2 className="text-lg font-bold text-text-primary">Workouts aus CSV importieren</h2>
@@ -415,6 +440,29 @@ export function CsvImportPanel() {
           )}
         </div>
       )}
+    </div>
+
+    {/* CSV Backup Export Card */}
+    <div className="rounded-3xl border border-border bg-surface p-5 sm:p-6">
+      <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <h2 className="text-lg font-bold text-text-primary">Daten exportieren (CSV-Backup)</h2>
+          <p className="mt-1 text-xs text-text-secondary">
+            Lade deine komplette Trainingshistorie ({workouts.length} Workouts ·{" "}
+            {totalLoggedSets.toLocaleString("de-DE")} Sätze) jederzeit als CSV-Datei im selben Format
+            herunter — kompatibel mit Excel, Numbers & PulseCoach-Re-Import.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={workouts.length === 0}
+          className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-accent/40 bg-accent-soft px-4 py-2.5 text-xs font-bold text-accent transition hover:bg-accent hover:text-accent-foreground disabled:opacity-40 sm:text-sm"
+        >
+          <Download className="h-4 w-4" /> CSV herunterladen
+        </button>
+      </div>
+    </div>
     </div>
   );
 }

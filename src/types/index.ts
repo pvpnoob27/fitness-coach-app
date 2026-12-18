@@ -11,7 +11,8 @@ export type MuscleGroup =
   | "schultern"
   | "arme"
   | "core"
-  | "ganzkoerper";
+  | "ganzkoerper"
+  | "cardio";
 
 export type EquipmentType =
   | "kurzhantel"
@@ -135,6 +136,7 @@ export interface WorkoutExerciseLog {
   exerciseId: string;
   exerciseName: string;
   muscleGroup: MuscleGroup;
+  trackingMode?: "strength" | "cardio";
   notes?: string;
   sets: WorkoutSet[];
 }

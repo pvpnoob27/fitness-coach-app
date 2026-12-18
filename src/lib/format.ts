@@ -8,6 +8,7 @@ export const MUSCLE_GROUP_LABELS: Record<MuscleGroup, string> = {
   arme: "Arme",
   core: "Core",
   ganzkoerper: "Ganzkörper",
+  cardio: "Cardio & Sport",
 };
 
 export const EQUIPMENT_LABELS: Record<EquipmentType, string> = {

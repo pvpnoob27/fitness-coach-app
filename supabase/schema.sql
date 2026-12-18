@@ -1,7 +1,6 @@
--- PulseCoach Fitness-Coach App — Supabase Postgres Schema
--- Ausführen im Supabase SQL Editor
+-- PulseCoach Fitness-Coach App — Hardened Supabase Postgres Schema
+-- Ausführen im Supabase SQL Editor oder via Supabase Migration
 
--- 1. User-Profile
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null,
@@ -20,7 +19,6 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
--- 2. Benutzerdefinierte Übungen
 create table if not exists public.custom_exercises (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -34,7 +32,6 @@ create table if not exists public.custom_exercises (
   created_at timestamptz not null default now()
 );
 
--- 3. Trainingspläne
 create table if not exists public.workout_plans (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -46,7 +43,6 @@ create table if not exists public.workout_plans (
   created_at timestamptz not null default now()
 );
 
--- 4. Geloggte Workouts
 create table if not exists public.workouts (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -66,11 +62,12 @@ create index if not exists idx_workouts_user_completed on public.workouts (user_
 create index if not exists idx_custom_exercises_user on public.custom_exercises (user_id);
 create index if not exists idx_workout_plans_user on public.workout_plans (user_id);
 
--- Automatische Profilerstellung bei neuer Registrierung
+-- Automatic profile creation on user signup (hardened search_path)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
-security definer set search_path = public
+security definer
+set search_path = ''
 as $$
 begin
   insert into public.profiles (id, email, display_name)
@@ -84,30 +81,89 @@ begin
 end;
 $$;
 
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();
 
--- Row Level Security (RLS) aktivieren
+-- Enable RLS on all exposed public tables
 alter table public.profiles enable row level security;
 alter table public.custom_exercises enable row level security;
 alter table public.workout_plans enable row level security;
 alter table public.workouts enable row level security;
 
--- Policies: Jeder User sieht und bearbeitet ausschließlich eigene Daten
+-- Explicit grants for authenticated role (Data API access)
+grant select, insert, update, delete on public.profiles to authenticated;
+grant select, insert, update, delete on public.custom_exercises to authenticated;
+grant select, insert, update, delete on public.workout_plans to authenticated;
+grant select, insert, update, delete on public.workouts to authenticated;
+
+-- RLS Policies: profiles
 create policy "Users can view own profile" on public.profiles
-  for select using (auth.uid() = id);
-create policy "Users can update own profile" on public.profiles
-  for update using (auth.uid() = id);
+  for select to authenticated
+  using ((select auth.uid()) = id);
+
 create policy "Users can insert own profile" on public.profiles
-  for insert with check (auth.uid() = id);
+  for insert to authenticated
+  with check ((select auth.uid()) = id);
 
-create policy "Users can manage own custom exercises" on public.custom_exercises
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "Users can update own profile" on public.profiles
+  for update to authenticated
+  using ((select auth.uid()) = id)
+  with check ((select auth.uid()) = id);
 
-create policy "Users can manage own workout plans" on public.workout_plans
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+-- RLS Policies: custom_exercises
+create policy "Users can view own custom exercises" on public.custom_exercises
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
 
-create policy "Users can manage own workouts" on public.workouts
-  for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "Users can insert own custom exercises" on public.custom_exercises
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+create policy "Users can update own custom exercises" on public.custom_exercises
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+create policy "Users can delete own custom exercises" on public.custom_exercises
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- RLS Policies: workout_plans
+create policy "Users can view own workout plans" on public.workout_plans
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+create policy "Users can insert own workout plans" on public.workout_plans
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+create policy "Users can update own workout plans" on public.workout_plans
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+create policy "Users can delete own workout plans" on public.workout_plans
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- RLS Policies: workouts
+create policy "Users can view own workouts" on public.workouts
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+create policy "Users can insert own workouts" on public.workouts
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+create policy "Users can update own workouts" on public.workouts
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+create policy "Users can delete own workouts" on public.workouts
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);

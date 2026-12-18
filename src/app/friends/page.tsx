@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import Link from "next/link";
 import {
+  Camera,
   Check,
   Clock,
   Dumbbell,
@@ -31,6 +32,11 @@ import {
   formatShortDate,
   formatVolume,
 } from "@/lib/format";
+import {
+  compressWorkoutPhoto,
+  uploadWorkoutPhoto,
+  type CompressedPhoto,
+} from "@/lib/workoutPhoto";
 
 function formatRelativeTime(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -73,6 +79,10 @@ export default function FriendsPage() {
   const [selectedWorkoutId, setSelectedWorkoutId] = useState<string>("");
   const [shareCaption, setShareCaption] = useState("");
   const [shareVisibility, setShareVisibility] = useState<"friends" | "public">("friends");
+  const [sharePhoto, setSharePhoto] = useState<CompressedPhoto | null>(null);
+  const [sharingPost, setSharingPost] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const sharePhotoInputRef = useRef<HTMLInputElement | null>(null);
 
   const unit = user?.weightUnit ?? "kg";
 
@@ -111,12 +121,44 @@ export default function FriendsPage() {
     setSearching(false);
   };
 
+  const handleSharePhotoPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressWorkoutPhoto(file);
+      setSharePhoto(compressed);
+    } catch (err) {
+      pushToast({
+        title: "Foto konnte nicht geladen werden",
+        description: err instanceof Error ? err.message : "Ungültiges Bild",
+        type: "warning",
+      });
+    } finally {
+      e.target.value = "";
+    }
+  };
+
   const handleShareWorkout = async (e: React.FormEvent) => {
     e.preventDefault();
     const target = workouts.find((w) => w.id === selectedWorkoutId) ?? workouts[0];
     if (!target) return;
-    await createWorkoutPost(target, shareCaption, shareVisibility);
+    setSharingPost(true);
+    let photoUrl: string | null = null;
+    if (sharePhoto) {
+      try {
+        photoUrl = await uploadWorkoutPhoto(user.id, sharePhoto);
+      } catch (err) {
+        pushToast({
+          title: "Foto-Upload fehlgeschlagen",
+          description: err instanceof Error ? err.message : "Beitrag wird ohne Foto geteilt.",
+          type: "warning",
+        });
+      }
+    }
+    await createWorkoutPost(target, shareCaption, shareVisibility, photoUrl);
     setShareCaption("");
+    setSharePhoto(null);
+    setSharingPost(false);
     setShareOpen(false);
     pushToast({
       title: "Beitrag veröffentlicht!",
@@ -257,12 +299,51 @@ export default function FriendsPage() {
             className="w-full rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-sm text-text-primary outline-none focus:border-accent"
           />
 
-          <div className="flex justify-end">
+          <input
+            ref={sharePhotoInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleSharePhotoPick}
+            className="hidden"
+          />
+          {sharePhoto && (
+            <div className="relative overflow-hidden rounded-2xl border border-border bg-surface-elevated">
+              <img
+                src={sharePhoto.previewDataUrl}
+                alt="Beitragsfoto Vorschau"
+                className="max-h-56 w-full object-cover"
+              />
+              <div className="absolute right-2 bottom-2 left-2 flex items-center justify-between gap-2">
+                <span className="rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white">
+                  ~{sharePhoto.sizeKb} KB
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSharePhoto(null)}
+                  className="inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-danger"
+                >
+                  <X className="h-3.5 w-3.5" /> Entfernen
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => sharePhotoInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-elevated px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent"
+            >
+              <Camera className="h-3.5 w-3.5 text-accent" />
+              {sharePhoto ? "Foto ändern" : "Foto anhängen"}
+            </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-bold text-accent-foreground hover:bg-accent-strong"
+              disabled={sharingPost}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-bold text-accent-foreground hover:bg-accent-strong disabled:opacity-50"
             >
-              <Send className="h-3.5 w-3.5" /> Beitrag veröffentlichen
+              <Send className="h-3.5 w-3.5" />
+              {sharingPost ? "Lädt hoch..." : "Beitrag veröffentlichen"}
             </button>
           </div>
         </form>
@@ -357,6 +438,22 @@ export default function FriendsPage() {
                       <p className="mt-1.5 text-sm text-text-secondary">{post.caption}</p>
                     )}
                   </div>
+
+                  {/* Attached Workout Photo */}
+                  {post.photoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setLightboxUrl(post.photoUrl ?? null)}
+                      className="mt-3 block w-full overflow-hidden rounded-2xl border border-border bg-surface-elevated focus:outline-none"
+                    >
+                      <img
+                        src={post.photoUrl}
+                        alt={`Foto zu ${post.title}`}
+                        loading="lazy"
+                        className="max-h-[420px] w-full object-cover transition duration-300 hover:scale-[1.01]"
+                      />
+                    </button>
+                  )}
 
                   {/* Workout KPI Strip */}
                   <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-surface-elevated p-3 text-center">
@@ -677,6 +774,29 @@ export default function FriendsPage() {
               </div>
             )}
           </section>
+        </div>
+      )}
+
+      {/* Fullscreen Photo Lightbox */}
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 right-4 flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-white hover:bg-white/25"
+            aria-label="Schließen"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Workout-Foto Vollbild"
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] max-w-full rounded-2xl object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>

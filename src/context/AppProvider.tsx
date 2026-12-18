@@ -22,6 +22,7 @@ import { DEMO_ATHLETES, createDemoFeedPosts } from "@/data/social";
 import { DEFAULT_THEME, isValidTheme } from "@/lib/themes";
 import { calculateStreakStats, getPersonalBestWeight } from "@/lib/streaks";
 import { generateId } from "@/lib/format";
+import { deleteWorkoutPhotoByUrl } from "@/lib/workoutPhoto";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 const STORAGE_KEYS = {
@@ -67,7 +68,12 @@ interface AppContextValue {
   deleteCustomExercise: (exerciseId: string) => Promise<void>;
   saveWorkoutSession: (
     session: Omit<WorkoutSession, "id" | "userId">,
-    shareOptions?: { shareToFeed: boolean; caption?: string; visibility?: "friends" | "public" }
+    shareOptions?: {
+      shareToFeed: boolean;
+      caption?: string;
+      visibility?: "friends" | "public";
+      photoUrl?: string | null;
+    }
   ) => Promise<WorkoutSession>;
   importWorkoutSessions: (
     sessions: Omit<WorkoutSession, "id" | "userId">[],
@@ -95,7 +101,8 @@ interface AppContextValue {
   createWorkoutPost: (
     session: WorkoutSession,
     caption?: string,
-    visibility?: "friends" | "public"
+    visibility?: "friends" | "public",
+    photoUrl?: string | null
   ) => Promise<void>;
   toggleLikePost: (postId: string) => Promise<void>;
   addPostComment: (postId: string, content: string) => Promise<void>;
@@ -337,6 +344,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             authorAvatarUrl: p.author_avatar_url ?? null,
             title: p.title,
             caption: p.caption ?? "",
+            photoUrl: p.photo_url ?? null,
             durationSeconds: Number(p.duration_seconds ?? 0),
             totalVolume: Number(p.total_volume ?? 0),
             totalSets: Number(p.total_sets ?? 0),
@@ -471,6 +479,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             completedAt: row.completed_at,
             durationSeconds: row.duration_seconds,
             notes: row.notes ?? undefined,
+            photoUrl: row.photo_url ?? null,
             exercises: row.exercises ?? [],
             totalVolume: Number(row.total_volume ?? 0),
             totalSets: Number(row.total_sets ?? 0),
@@ -891,7 +900,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (
       session: WorkoutSession,
       caption = "",
-      visibility: "friends" | "public" = "friends"
+      visibility: "friends" | "public" = "friends",
+      photoUrl: string | null = null
     ) => {
       if (!user) return;
       const prCount = session.exercises.reduce(
@@ -899,6 +909,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         0
       );
       const summary = buildExercisesSummary(session, user.weightUnit);
+      const resolvedPhotoUrl = photoUrl ?? session.photoUrl ?? null;
       const post: WorkoutPost = {
         id: generateId("post"),
         userId: user.id,
@@ -908,6 +919,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         authorAvatarUrl: user.avatarUrl ?? null,
         title: session.title,
         caption: caption.trim() || session.notes || "",
+        photoUrl: resolvedPhotoUrl,
         durationSeconds: session.durationSeconds,
         totalVolume: session.totalVolume,
         totalSets: session.totalSets,
@@ -934,6 +946,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           author_avatar_url: post.authorAvatarUrl ?? null,
           title: post.title,
           caption: post.caption,
+          photo_url: post.photoUrl ?? null,
           duration_seconds: post.durationSeconds,
           total_volume: post.totalVolume,
           total_sets: post.totalSets,
@@ -951,7 +964,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const saveWorkoutSession = useCallback(
     async (
       input: Omit<WorkoutSession, "id" | "userId">,
-      shareOptions?: { shareToFeed: boolean; caption?: string; visibility?: "friends" | "public" }
+      shareOptions?: {
+        shareToFeed: boolean;
+        caption?: string;
+        visibility?: "friends" | "public";
+        photoUrl?: string | null;
+      }
     ): Promise<WorkoutSession> => {
       const userId = user?.id ?? "local-guest-athlete";
 
@@ -972,6 +990,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const session: WorkoutSession = {
         ...input,
+        photoUrl: shareOptions?.photoUrl ?? input.photoUrl ?? null,
         exercises: enrichedExercises,
         id: generateId("workout"),
         userId,
@@ -993,6 +1012,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           completed_at: session.completedAt,
           duration_seconds: session.durationSeconds,
           notes: session.notes ?? null,
+          photo_url: session.photoUrl ?? null,
           exercises: session.exercises,
           total_volume: session.totalVolume,
           total_sets: session.totalSets,
@@ -1003,7 +1023,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await createWorkoutPost(
           session,
           shareOptions.caption ?? session.notes ?? "",
-          shareOptions.visibility ?? "friends"
+          shareOptions.visibility ?? "friends",
+          shareOptions.photoUrl ?? session.photoUrl ?? null
         );
       }
 
@@ -1519,12 +1540,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const deleteWorkoutPost = useCallback(
     async (postId: string) => {
       if (!user) return;
+      const target = feedPosts.find((p) => p.id === postId);
       const next = feedPosts.filter((p) => p.id !== postId);
       setFeedPosts(next);
 
       const supabase = getSupabaseBrowserClient();
       if (supabase && !user.id.startsWith("local-")) {
         await supabase.from("workout_posts").delete().eq("id", postId).eq("user_id", user.id);
+        if (target?.photoUrl) {
+          void deleteWorkoutPhotoByUrl(target.photoUrl);
+        }
       } else {
         safeWriteJSON(`${STORAGE_KEYS.POSTS_PREFIX}${user.id}`, next);
       }

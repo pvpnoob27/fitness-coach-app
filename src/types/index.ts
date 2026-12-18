@@ -97,6 +97,7 @@ export interface WorkoutPost {
   authorAvatarUrl?: string | null;
   title: string;
   caption: string;
+  photoUrl?: string | null;
   durationSeconds: number;
   totalVolume: number;
   totalSets: number;
@@ -153,6 +154,7 @@ export interface WorkoutSession {
   completedAt: string;
   durationSeconds: number;
   notes?: string;
+  photoUrl?: string | null;
   exercises: WorkoutExerciseLog[];
   totalVolume: number;
   totalSets: number;

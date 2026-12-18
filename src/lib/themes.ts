@@ -9,16 +9,16 @@ export interface ThemeMeta {
 
 export const THEMES: ThemeMeta[] = [
   {
-    id: "dark-carbon",
-    name: "Dark Carbon",
-    tagline: "Tiefschwarz & Anthrazit mit Neon-Grün",
-    swatches: ["#090b0f", "#1b222d", "#39e56e"],
+    id: "clean-light",
+    name: "Studio Light",
+    tagline: "Weiches Pastell-Weiß mit Obsidian & Coral-Lime-Verlauf",
+    swatches: ["#f1f3f4", "#14181f", "#7be25c"],
   },
   {
-    id: "clean-light",
-    name: "Clean Light",
-    tagline: "Minimalistisch Weiß/Grau mit Blau-Akzenten",
-    swatches: ["#f4f7fb", "#ffffff", "#2563eb"],
+    id: "dark-carbon",
+    name: "Studio Dark",
+    tagline: "Tiefes Obsidian mit Coral-Amber-Lime Akzenten",
+    swatches: ["#0c0f14", "#f27b6d", "#7be25c"],
   },
   {
     id: "cyber-synth",
@@ -34,7 +34,7 @@ export const THEMES: ThemeMeta[] = [
   },
 ];
 
-export const DEFAULT_THEME: ThemeId = "dark-carbon";
+export const DEFAULT_THEME: ThemeId = "clean-light";
 
 export function isValidTheme(value: unknown): value is ThemeId {
   return (

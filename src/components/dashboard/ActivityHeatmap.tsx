@@ -26,7 +26,7 @@ export function ActivityHeatmap({ workouts, unit }: ActivityHeatmapProps) {
   const [hovered, setHovered] = useState<HeatmapCell | null>(null);
 
   return (
-    <section className="rounded-3xl border border-border bg-surface p-5 sm:p-6">
+    <section className="studio-card rounded-[28px] p-5 sm:p-6">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Calendar className="h-4 w-4 text-accent" />

@@ -9,7 +9,6 @@ import {
   Dumbbell,
   Play,
   Sparkles,
-  Target,
   Trophy,
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
@@ -32,10 +31,10 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       {/* Hero Greeting & Quick Start */}
-      <section className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-surface p-5 sm:flex-row sm:items-center sm:p-6">
+      <section className="studio-card flex flex-col justify-between gap-4 rounded-[28px] p-5 sm:flex-row sm:items-center sm:p-6">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent">
-            <Target className="h-3.5 w-3.5" />
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-surface-elevated px-3 py-1 text-xs font-semibold text-text-secondary">
+            <span className="bg-brand-gradient h-2 w-2 rounded-full" />
             Ziel: {GOAL_LABELS[user?.goal ?? "muskelaufbau"]}
           </div>
           <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight text-text-primary sm:text-3xl">
@@ -56,16 +55,16 @@ export default function DashboardPage() {
         <div className="flex flex-wrap gap-2.5">
           <Link
             href="/workout"
-            className="inline-flex items-center gap-2 rounded-2xl bg-accent px-5 py-3 text-sm font-bold text-accent-foreground shadow-md transition hover:bg-accent-strong"
+            className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-3 text-sm font-bold text-accent-foreground shadow-sm transition hover:bg-accent-strong"
           >
             <Play className="h-4 w-4" />
             {activeDraft ? "Workout fortsetzen" : "Workout starten"}
           </Link>
           <Link
             href="/exercises"
-            className="inline-flex items-center gap-2 rounded-2xl border border-border bg-surface-elevated px-4 py-3 text-sm font-semibold text-text-primary transition hover:border-accent"
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-elevated px-4 py-3 text-sm font-semibold text-text-primary transition hover:border-accent"
           >
-            <BookOpen className="h-4 w-4 text-accent" />
+            <BookOpen className="h-4 w-4" />
             {exercises.length} Übungen
           </Link>
         </div>
@@ -83,7 +82,7 @@ export default function DashboardPage() {
       {/* Recent Activities & Quick Plans */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Recent Activities */}
-        <section className="rounded-3xl border border-border bg-surface p-5 lg:col-span-2">
+        <section className="studio-card rounded-[28px] p-5 lg:col-span-2">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-base font-bold text-text-primary">Letzte Aktivitäten</h2>
             <Link
@@ -160,7 +159,7 @@ export default function DashboardPage() {
         </section>
 
         {/* Quick-Start Plans */}
-        <section className="rounded-3xl border border-border bg-surface p-5">
+        <section className="studio-card rounded-[28px] p-5">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-base font-bold text-text-primary">Trainingspläne</h2>
             <Link

@@ -43,6 +43,7 @@ export function WeeklyOverview({ workouts, unit }: WeeklyOverviewProps) {
       const vol = dayVolumeMap.get(key) ?? 0;
       return {
         label,
+        dateNum: d.getDate(),
         dateKey: key,
         done: vol > 0,
         volume: vol,
@@ -54,47 +55,53 @@ export function WeeklyOverview({ workouts, unit }: WeeklyOverviewProps) {
   }, [workouts]);
 
   return (
-    <section className="flex flex-col justify-between rounded-3xl border border-border bg-surface p-5 sm:p-6">
+    <section className="studio-card flex flex-col justify-between rounded-[28px] p-5 sm:p-6">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-bold text-text-primary">Diese Woche</h2>
-          <p className="text-xs text-text-muted">Montag bis Sonntag im Überblick</p>
+          <p className="text-xs text-text-muted">Montag bis Sonntag</p>
         </div>
-        <div className="flex items-center gap-1.5 rounded-xl bg-surface-elevated px-3 py-1.5 text-xs font-semibold text-accent">
+        <div
+          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold"
+          style={{
+            backgroundColor: "rgba(123, 226, 92, 0.2)",
+            color: "#3ca828",
+          }}
+        >
           <TrendingUp className="h-3.5 w-3.5" />
           {formatVolume(weekVolume, unit)}
         </div>
       </div>
 
-      {/* 7-Day Visual Pills */}
+      {/* 7-Day Reference-Style Circular Pills */}
       <div className="my-5 grid grid-cols-7 gap-2">
         {days.map((day) => (
           <div key={day.dateKey} className="flex flex-col items-center gap-1.5">
-            <div
-              className={`flex h-11 w-full max-w-[44px] items-center justify-center rounded-2xl border text-xs font-bold transition ${
-                day.done
-                  ? "border-accent bg-accent text-accent-foreground shadow-sm"
-                  : day.isToday
-                    ? "border-accent/60 bg-accent-soft text-accent"
-                    : "border-border bg-surface-elevated/60 text-text-muted"
-              }`}
-            >
-              {day.done ? <Check className="h-4 w-4" /> : "–"}
-            </div>
             <span
               className={`text-[11px] font-semibold ${
-                day.isToday ? "text-accent" : "text-text-muted"
+                day.isToday ? "text-text-primary" : "text-text-muted"
               }`}
             >
               {day.label}
             </span>
+            <div
+              className={`flex h-10 w-10 items-center justify-center rounded-full text-xs font-bold transition ${
+                day.done
+                  ? "bg-brand-gradient text-[#14181f] shadow-sm"
+                  : day.isToday
+                    ? "bg-accent text-accent-foreground shadow-sm"
+                    : "bg-surface-elevated text-text-secondary"
+              }`}
+            >
+              {day.done ? <Check className="h-4 w-4 stroke-[2.5]" /> : day.dateNum}
+            </div>
           </div>
         ))}
       </div>
 
-      <div className="flex items-center justify-between border-t border-border/70 pt-3.5 text-xs text-text-secondary">
+      <div className="flex items-center justify-between border-t border-border pt-3.5 text-xs text-text-secondary">
         <span>
-          Absolvierte Sätze: <strong className="text-text-primary">{weekSets}</strong>
+          Sätze diese Woche: <strong className="text-text-primary">{weekSets}</strong>
         </span>
         <span>
           Aktive Tage:{" "}

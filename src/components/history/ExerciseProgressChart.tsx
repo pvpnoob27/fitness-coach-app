@@ -443,9 +443,15 @@ export function ExerciseProgressChart({ workouts, unit }: ExerciseProgressChartP
               aria-label={`Fortschritts-Chart für ${activeExercise.exerciseName}`}
             >
               <defs>
-                <linearGradient id="progressAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="var(--accent)" stopOpacity="0.0" />
+                <linearGradient id="progressLineGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="var(--accent-coral)" />
+                  <stop offset="50%" stopColor="var(--accent-amber)" />
+                  <stop offset="100%" stopColor="var(--accent-lime)" />
+                </linearGradient>
+                <linearGradient id="progressAreaGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stopColor="var(--accent-coral)" stopOpacity="0.28" />
+                  <stop offset="50%" stopColor="var(--accent-amber)" stopOpacity="0.24" />
+                  <stop offset="100%" stopColor="var(--accent-lime)" stopOpacity="0.32" />
                 </linearGradient>
               </defs>
 
@@ -481,8 +487,8 @@ export function ExerciseProgressChart({ workouts, unit }: ExerciseProgressChartP
                 <path
                   d={linePath}
                   fill="none"
-                  stroke="var(--accent)"
-                  strokeWidth="2.5"
+                  stroke="url(#progressLineGrad)"
+                  strokeWidth="3"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />

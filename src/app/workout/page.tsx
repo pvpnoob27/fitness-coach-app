@@ -1,0 +1,633 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Check,
+  Clock,
+  Dumbbell,
+  History,
+  Play,
+  Plus,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useApp } from "@/context/AppProvider";
+import type { Exercise, WorkoutExerciseLog, WorkoutPlan, WorkoutSet } from "@/types";
+import { MUSCLE_GROUP_LABELS, formatDuration, generateId } from "@/lib/format";
+import { getLastExercisePerformance } from "@/lib/streaks";
+import { RestTimer } from "@/components/workout/RestTimer";
+import { ExercisePickerModal } from "@/components/workout/ExercisePickerModal";
+import { CreatePlanModal } from "@/components/workout/CreatePlanModal";
+
+export default function WorkoutPage() {
+  const router = useRouter();
+  const {
+    user,
+    exercises,
+    workouts,
+    plans,
+    activeDraft,
+    setActiveDraft,
+    saveWorkoutSession,
+    addWorkoutPlan,
+    deleteWorkoutPlan,
+    pushToast,
+  } = useApp();
+
+  const unit = user?.weightUnit ?? "kg";
+  const defaultRest = user?.defaultRestSeconds ?? 90;
+  const autoStartRest = user?.autoStartRestTimer ?? true;
+
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [restTrigger, setRestTrigger] = useState(0);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Live elapsed timer
+  useEffect(() => {
+    if (!activeDraft) {
+      setElapsedSeconds(0);
+      return;
+    }
+    const update = () => {
+      const start = new Date(activeDraft.startedAt).getTime();
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+    };
+    update();
+    const interval = setInterval(update, 1000);
+    return () => clearInterval(interval);
+  }, [activeDraft]);
+
+  const buildExerciseLog = (ex: Exercise): WorkoutExerciseLog => {
+    const last = getLastExercisePerformance(workouts, ex.id, unit);
+    const baseWeight = last?.bestWeight ?? 0;
+    const baseReps = last?.bestReps ?? 10;
+    const initialSets: WorkoutSet[] =
+      last && last.sets.length > 0
+        ? last.sets.map((s) => ({
+            id: generateId("set"),
+            weight: s.weight,
+            reps: s.reps,
+            rpe: null,
+            completed: false,
+          }))
+        : [
+            { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
+            { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
+            { id: generateId("set"), weight: baseWeight, reps: baseReps, rpe: null, completed: false },
+          ];
+
+    return {
+      id: generateId("wex"),
+      exerciseId: ex.id,
+      exerciseName: ex.name,
+      muscleGroup: ex.muscleGroup,
+      sets: initialSets,
+    };
+  };
+
+  const startBlankWorkout = () => {
+    setActiveDraft({
+      title: "Freies Workout",
+      planId: null,
+      startedAt: new Date().toISOString(),
+      notes: "",
+      exercises: [],
+    });
+    setPickerOpen(true);
+  };
+
+  const startFromPlan = (plan: WorkoutPlan) => {
+    const logs: WorkoutExerciseLog[] = [];
+    for (const exId of plan.exerciseIds) {
+      const ex = exercises.find((e) => e.id === exId);
+      if (ex) logs.push(buildExerciseLog(ex));
+    }
+    setActiveDraft({
+      title: plan.name,
+      planId: plan.id,
+      startedAt: new Date().toISOString(),
+      notes: "",
+      exercises: logs,
+    });
+    pushToast({
+      title: "Workout gestartet",
+      description: `${plan.name} (${logs.length} Übungen)`,
+      type: "info",
+    });
+  };
+
+  const handleAddExercise = (ex: Exercise) => {
+    const log = buildExerciseLog(ex);
+    setActiveDraft((prev) =>
+      prev
+        ? { ...prev, exercises: [...prev.exercises, log] }
+        : {
+            title: "Freies Workout",
+            planId: null,
+            startedAt: new Date().toISOString(),
+            notes: "",
+            exercises: [log],
+          }
+    );
+  };
+
+  const removeExercise = (logId: string) => {
+    setActiveDraft((prev) =>
+      prev ? { ...prev, exercises: prev.exercises.filter((e) => e.id !== logId) } : null
+    );
+  };
+
+  const addSet = (logId: string) => {
+    setActiveDraft((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        exercises: prev.exercises.map((ex) => {
+          if (ex.id !== logId) return ex;
+          const lastSet = ex.sets[ex.sets.length - 1];
+          return {
+            ...ex,
+            sets: [
+              ...ex.sets,
+              {
+                id: generateId("set"),
+                weight: lastSet?.weight ?? 0,
+                reps: lastSet?.reps ?? 10,
+                rpe: null,
+                completed: false,
+              },
+            ],
+          };
+        }),
+      };
+    });
+  };
+
+  const updateSet = (
+    logId: string,
+    setId: string,
+    patch: Partial<WorkoutSet>,
+    triggerTimerIfCompleted = false
+  ) => {
+    setActiveDraft((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        exercises: prev.exercises.map((ex) => {
+          if (ex.id !== logId) return ex;
+          return {
+            ...ex,
+            sets: ex.sets.map((s) => (s.id === setId ? { ...s, ...patch } : s)),
+          };
+        }),
+      };
+    });
+
+    if (triggerTimerIfCompleted && patch.completed && autoStartRest) {
+      setRestTrigger((c) => c + 1);
+    }
+  };
+
+  const deleteSet = (logId: string, setId: string) => {
+    setActiveDraft((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        exercises: prev.exercises.map((ex) =>
+          ex.id === logId ? { ...ex, sets: ex.sets.filter((s) => s.id !== setId) } : ex
+        ),
+      };
+    });
+  };
+
+  const liveStats = useMemo(() => {
+    if (!activeDraft) return { completedSets: 0, totalSets: 0, volume: 0 };
+    let completedSets = 0;
+    let totalSets = 0;
+    let volume = 0;
+    for (const ex of activeDraft.exercises) {
+      for (const s of ex.sets) {
+        totalSets++;
+        if (s.completed) {
+          completedSets++;
+          volume += (Number(s.weight) || 0) * (Number(s.reps) || 0);
+        }
+      }
+    }
+    return { completedSets, totalSets, volume };
+  }, [activeDraft]);
+
+  const handleFinishWorkout = async () => {
+    if (!activeDraft) return;
+    if (liveStats.completedSets === 0) {
+      pushToast({
+        title: "Noch keine abgeschlossenen Sätze",
+        description: "Hake mindestens einen Satz ab, bevor du das Workout speicherst.",
+        type: "warning",
+      });
+      return;
+    }
+
+    setSaving(true);
+    const cleanedExercises = activeDraft.exercises
+      .map((ex) => ({
+        ...ex,
+        sets: ex.sets.filter((s) => s.completed),
+      }))
+      .filter((ex) => ex.sets.length > 0);
+
+    await saveWorkoutSession({
+      title: activeDraft.title.trim() || "Workout",
+      planId: activeDraft.planId ?? null,
+      startedAt: activeDraft.startedAt,
+      completedAt: new Date().toISOString(),
+      durationSeconds: Math.max(60, elapsedSeconds),
+      notes: activeDraft.notes.trim() || undefined,
+      exercises: cleanedExercises,
+      totalVolume: liveStats.volume,
+      totalSets: liveStats.completedSets,
+    });
+    setSaving(false);
+    router.push("/history");
+  };
+
+  // ===================== LAUNCHER STATE (NO ACTIVE WORKOUT) =====================
+  if (!activeDraft) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Workout starten</h1>
+            <p className="mt-1 text-sm text-text-secondary">
+              Starte eine freie Einheit oder wähle einen deiner Trainingspläne.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPlanModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:border-accent"
+          >
+            <Plus className="h-4 w-4 text-accent" /> Neuer Plan
+          </button>
+        </div>
+
+        {/* Quick Blank Workout CTA */}
+        <div className="flex flex-col items-start justify-between gap-4 rounded-3xl border border-accent/40 bg-gradient-to-br from-accent-soft via-surface to-surface p-6 sm:flex-row sm:items-center">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-bold text-accent-foreground">
+              Schnellstart
+            </span>
+            <h2 className="mt-2 text-xl font-bold text-text-primary">Freies Workout starten</h2>
+            <p className="mt-1 text-sm text-text-secondary">
+              Wähle Übungen flexibel während des Trainings aus und nutze den integrierten
+              Pausen-Timer.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={startBlankWorkout}
+            className="inline-flex shrink-0 items-center gap-2 rounded-2xl bg-accent px-6 py-3.5 text-sm font-bold text-accent-foreground shadow-md transition hover:bg-accent-strong"
+          >
+            <Play className="h-4 w-4" /> Leeres Workout
+          </button>
+        </div>
+
+        {/* Workout Plans Grid */}
+        <div>
+          <h2 className="mb-3 text-lg font-bold text-text-primary">Deine Trainingspläne</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {plans.map((plan) => (
+              <div
+                key={plan.id}
+                className="flex flex-col justify-between rounded-3xl border border-border bg-surface p-5 transition hover:border-accent/50"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {plan.muscleFocus.map((m) => (
+                        <span
+                          key={m}
+                          className="rounded-full bg-accent-soft px-2.5 py-0.5 text-[11px] font-semibold text-accent"
+                        >
+                          {MUSCLE_GROUP_LABELS[m]}
+                        </span>
+                      ))}
+                    </div>
+                    {!plan.isDefault && (
+                      <button
+                        type="button"
+                        onClick={() => void deleteWorkoutPlan(plan.id)}
+                        className="rounded-lg p-1.5 text-text-muted hover:bg-danger/10 hover:text-danger"
+                        title="Plan löschen"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                  <h3 className="mt-3 text-base font-bold text-text-primary">{plan.name}</h3>
+                  <p className="mt-1 text-xs text-text-secondary">{plan.description}</p>
+                  <p className="mt-3 text-xs text-text-muted">
+                    {plan.exerciseIds.length} Übungen · ca. {plan.estimatedMinutes} Min.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => startFromPlan(plan)}
+                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-surface-elevated py-2.5 text-xs font-bold text-text-primary transition hover:bg-accent hover:text-accent-foreground"
+                >
+                  <Play className="h-3.5 w-3.5" /> Plan starten
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <CreatePlanModal
+          open={planModalOpen}
+          exercises={exercises}
+          onSave={async (plan) => {
+            await addWorkoutPlan(plan);
+          }}
+          onClose={() => setPlanModalOpen(false)}
+        />
+      </div>
+    );
+  }
+
+  // ===================== LIVE WORKOUT MODE =====================
+  return (
+    <div className="space-y-5">
+      {/* Sticky Live Header */}
+      <div className="rounded-3xl border border-border bg-surface p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-xs font-semibold text-accent">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-accent" />
+              Live-Workout
+            </div>
+            <input
+              type="text"
+              value={activeDraft.title}
+              onChange={(e) =>
+                setActiveDraft((prev) => (prev ? { ...prev, title: e.target.value } : null))
+              }
+              className="mt-1 w-full bg-transparent text-xl font-bold text-text-primary outline-none focus:underline sm:text-2xl"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm("Aktives Workout wirklich verwerfen?")) {
+                  setActiveDraft(null);
+                }
+              }}
+              className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-text-secondary hover:border-danger/50 hover:text-danger"
+            >
+              Verwerfen
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleFinishWorkout}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-4 py-2 text-xs font-bold text-accent-foreground shadow-sm transition hover:bg-accent-strong disabled:opacity-50 sm:text-sm"
+            >
+              <Save className="h-4 w-4" />
+              {saving ? "Speichert..." : "Abschließen"}
+            </button>
+          </div>
+        </div>
+
+        {/* Live Metrics Bar */}
+        <div className="mt-4 grid grid-cols-3 gap-2 rounded-2xl bg-surface-elevated p-3 text-center">
+          <div>
+            <p className="flex items-center justify-center gap-1 text-[11px] text-text-muted">
+              <Clock className="h-3.5 w-3.5" /> Dauer
+            </p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-text-primary">
+              {formatDuration(elapsedSeconds)}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-text-muted">Sätze</p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-text-primary">
+              {liveStats.completedSets} / {liveStats.totalSets}
+            </p>
+          </div>
+          <div>
+            <p className="text-[11px] text-text-muted">Volumen</p>
+            <p className="mt-0.5 text-base font-bold tabular-nums text-accent">
+              {Math.round(liveStats.volume).toLocaleString("de-DE")} {unit}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Integrated Rest Timer */}
+      <RestTimer
+        defaultSeconds={defaultRest}
+        triggerCount={restTrigger}
+        onComplete={() =>
+          pushToast({
+            title: "Pause beendet!",
+            description: "Bereit für den nächsten Satz.",
+            type: "info",
+          })
+        }
+      />
+
+      {/* Exercise Cards */}
+      {activeDraft.exercises.length === 0 ? (
+        <div className="rounded-3xl border border-dashed border-border bg-surface p-10 text-center">
+          <Dumbbell className="mx-auto h-10 w-10 text-text-muted" />
+          <p className="mt-3 text-base font-bold text-text-primary">Noch keine Übungen im Workout</p>
+          <p className="mt-1 text-sm text-text-secondary">
+            Füge deine erste Übung aus der Bibliothek hinzu, um Sätze zu loggen.
+          </p>
+          <button
+            type="button"
+            onClick={() => setPickerOpen(true)}
+            className="mt-4 inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-sm font-bold text-accent-foreground"
+          >
+            <Plus className="h-4 w-4" /> Übung hinzufügen
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {activeDraft.exercises.map((exLog) => {
+            const lastPerf = getLastExercisePerformance(workouts, exLog.exerciseId, unit);
+            return (
+              <div
+                key={exLog.id}
+                className="rounded-3xl border border-border bg-surface p-4 sm:p-5"
+              >
+                <div className="mb-3 flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[11px] font-semibold text-accent">
+                      {MUSCLE_GROUP_LABELS[exLog.muscleGroup]}
+                    </span>
+                    <h3 className="text-base font-bold text-text-primary sm:text-lg">
+                      {exLog.exerciseName}
+                    </h3>
+                    {lastPerf ? (
+                      <p className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-surface-elevated px-2.5 py-1 text-xs font-medium text-text-secondary">
+                        <History className="h-3.5 w-3.5 text-accent" />
+                        Letztes Mal: <strong className="text-text-primary">{lastPerf.summary}</strong>
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs text-text-muted">
+                        Premiere — noch keine vorherige Leistung geloggt
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => removeExercise(exLog.id)}
+                    className="rounded-xl p-2 text-text-muted hover:bg-danger/10 hover:text-danger"
+                    title="Übung entfernen"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Sets Table */}
+                <div className="space-y-2">
+                  <div className="grid grid-cols-[2.2rem_1fr_1fr_4.2rem_2.6rem_2rem] items-center gap-2 px-1 text-[11px] font-bold tracking-wider text-text-muted uppercase">
+                    <span>Satz</span>
+                    <span>Gewicht ({unit})</span>
+                    <span>Reps</span>
+                    <span>RPE</span>
+                    <span className="text-center">Done</span>
+                    <span />
+                  </div>
+
+                  {exLog.sets.map((s, idx) => (
+                    <div
+                      key={s.id}
+                      className={`grid grid-cols-[2.2rem_1fr_1fr_4.2rem_2.6rem_2rem] items-center gap-2 rounded-2xl border p-1.5 transition ${
+                        s.completed
+                          ? "border-accent/40 bg-accent-soft"
+                          : "border-border bg-surface-elevated/50"
+                      }`}
+                    >
+                      <span className="text-center text-xs font-bold text-text-secondary">
+                        {idx + 1}
+                      </span>
+
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={0}
+                        value={s.weight}
+                        onChange={(e) =>
+                          updateSet(exLog.id, s.id, { weight: Number(e.target.value) })
+                        }
+                        className="w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-text-primary outline-none focus:border-accent"
+                      />
+
+                      <input
+                        type="number"
+                        min={0}
+                        value={s.reps}
+                        onChange={(e) =>
+                          updateSet(exLog.id, s.id, { reps: Number(e.target.value) })
+                        }
+                        className="w-full rounded-xl border border-border bg-surface px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-text-primary outline-none focus:border-accent"
+                      />
+
+                      <select
+                        value={s.rpe ?? ""}
+                        onChange={(e) =>
+                          updateSet(exLog.id, s.id, {
+                            rpe: e.target.value ? Number(e.target.value) : null,
+                          })
+                        }
+                        className="w-full rounded-xl border border-border bg-surface px-1.5 py-1.5 text-center text-xs font-medium text-text-secondary outline-none focus:border-accent"
+                      >
+                        <option value="">–</option>
+                        {[6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10].map((val) => (
+                          <option key={val} value={val}>
+                            {val}
+                          </option>
+                        ))}
+                      </select>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSet(exLog.id, s.id, { completed: !s.completed }, true)
+                        }
+                        className={`flex h-9 w-9 items-center justify-center rounded-xl transition ${
+                          s.completed
+                            ? "bg-accent text-accent-foreground shadow-sm"
+                            : "border border-border bg-surface text-text-muted hover:border-accent hover:text-accent"
+                        }`}
+                        aria-label="Satz abschließen"
+                      >
+                        <Check className="h-4 w-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteSet(exLog.id, s.id)}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:text-danger"
+                        aria-label="Satz löschen"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => addSet(exLog.id)}
+                  className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-border py-2 text-xs font-semibold text-text-secondary transition hover:border-accent hover:text-accent"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Satz hinzufügen
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Add Exercise & Notes */}
+      <button
+        type="button"
+        onClick={() => setPickerOpen(true)}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl border border-accent/40 bg-accent-soft py-3.5 text-sm font-bold text-accent transition hover:bg-accent hover:text-accent-foreground"
+      >
+        <Plus className="h-4 w-4" /> Übung hinzufügen
+      </button>
+
+      <div className="rounded-3xl border border-border bg-surface p-4">
+        <label className="mb-1.5 block text-xs font-semibold text-text-secondary">
+          Workout-Notizen (optional)
+        </label>
+        <textarea
+          rows={2}
+          value={activeDraft.notes}
+          onChange={(e) =>
+            setActiveDraft((prev) => (prev ? { ...prev, notes: e.target.value } : null))
+          }
+          placeholder="Wie lief das Training? Energielevel, Technik-Fokus..."
+          className="w-full rounded-xl border border-border bg-surface-elevated p-3 text-sm text-text-primary outline-none focus:border-accent"
+        />
+      </div>
+
+      <ExercisePickerModal
+        open={pickerOpen}
+        exercises={exercises}
+        onSelect={handleAddExercise}
+        onClose={() => setPickerOpen(false)}
+      />
+    </div>
+  );
+}

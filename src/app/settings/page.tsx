@@ -7,6 +7,7 @@ import {
   Camera,
   LogIn,
   LogOut,
+  MessageSquarePlus,
   Palette,
   Save,
   Settings2,
@@ -19,6 +20,7 @@ import { useApp } from "@/context/AppProvider";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
 import { CsvImportPanel } from "@/components/settings/CsvImportPanel";
 import { AdminDashboardPanel } from "@/components/settings/AdminDashboardPanel";
+import { FeedbackModal } from "@/components/settings/FeedbackModal";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { compressImageToAvatarDataUrl } from "@/lib/avatar";
 import { GOAL_LABELS } from "@/lib/format";
@@ -52,6 +54,7 @@ export default function SettingsPage() {
   const [age, setAge] = useState<string>(user?.age ? String(user.age) : "");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatarUrl ?? null);
   const [saving, setSaving] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -155,11 +158,22 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Einstellungen</h1>
-        <p className="mt-1 text-sm text-text-secondary">
-          Alle App-Optionen übersichtlich an einem Ort — Themes, Training, Körperdaten & Konto.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Einstellungen</h1>
+          <p className="mt-1 text-sm text-text-secondary">
+            Alle App-Optionen übersichtlich an einem Ort — Themes, Training, Körperdaten & Konto.
+          </p>
+        </div>
+        {user && !user.id.startsWith("local-") && (
+          <button
+            type="button"
+            onClick={() => setFeedbackOpen(true)}
+            className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-xs font-bold text-text-primary shadow-xs transition hover:border-accent"
+          >
+            <MessageSquarePlus className="h-4 w-4 text-accent" /> Feedback geben
+          </button>
+        )}
       </div>
 
       {/* Clean Tab Bar */}
@@ -551,6 +565,7 @@ export default function SettingsPage() {
           </div>
         </form>
       )}
+      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} />
     </div>
   );
 }

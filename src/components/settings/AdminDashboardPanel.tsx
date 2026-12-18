@@ -3,17 +3,23 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
+  Bug,
   Calendar,
+  CheckCircle2,
   Dumbbell,
   Flame,
+  Heart,
+  Lightbulb,
   Loader2,
   MessageSquare,
+  MessageSquareHeart,
   RefreshCw,
   RotateCcw,
   Search,
   Shield,
   ShieldCheck,
   ShieldOff,
+  Star,
   Trash2,
   Users,
   X,
@@ -29,6 +35,7 @@ interface AdminStats {
   totalPosts: number;
   totalFriendships: number;
   activeLast7Days: number;
+  openFeedback?: number;
 }
 
 interface AdminUserRow {
@@ -61,10 +68,23 @@ interface AdminPostRow {
   createdAt: string;
 }
 
+interface AdminFeedbackRow {
+  id: string;
+  userId: string | null;
+  authorName: string;
+  authorUsername: string | null;
+  category: "idee" | "bug" | "lob";
+  rating: number | null;
+  message: string;
+  status: "open" | "done";
+  createdAt: string;
+}
+
 interface AdminOverviewData {
   stats: AdminStats;
   users: AdminUserRow[];
   posts: AdminPostRow[];
+  feedback?: AdminFeedbackRow[];
 }
 
 export function AdminDashboardPanel() {
@@ -72,7 +92,7 @@ export function AdminDashboardPanel() {
   const [data, setData] = useState<AdminOverviewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [subTab, setSubTab] = useState<"users" | "posts">("users");
+  const [subTab, setSubTab] = useState<"users" | "posts" | "feedback">("users");
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -255,6 +275,40 @@ export function AdminDashboardPanel() {
     void fetchOverview();
   };
 
+  const handleToggleFeedbackStatus = async (item: AdminFeedbackRow) => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    const nextStatus = item.status === "open" ? "done" : "open";
+    setBusyId(item.id);
+    const { error: err } = await supabase
+      .from("app_feedback")
+      .update({ status: nextStatus })
+      .eq("id", item.id);
+    setBusyId(null);
+
+    if (err) {
+      pushToast({ title: "Fehler", description: err.message, type: "warning" });
+      return;
+    }
+    void fetchOverview();
+  };
+
+  const handleDeleteFeedback = async (item: AdminFeedbackRow) => {
+    if (!window.confirm("Dieses Feedback dauerhaft löschen?")) return;
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    setBusyId(item.id);
+    const { error: err } = await supabase.from("app_feedback").delete().eq("id", item.id);
+    setBusyId(null);
+
+    if (err) {
+      pushToast({ title: "Löschen fehlgeschlagen", description: err.message, type: "warning" });
+      return;
+    }
+    pushToast({ title: "Feedback gelöscht", type: "info" });
+    void fetchOverview();
+  };
+
   if (!user?.isAdmin) {
     return null;
   }
@@ -376,7 +430,23 @@ export function AdminDashboardPanel() {
                     : "text-text-secondary hover:text-text-primary"
                 }`}
               >
-                <MessageSquare className="h-3.5 w-3.5" /> Feed-Moderation ({data.posts.length})
+                <MessageSquare className="h-3.5 w-3.5" /> Feed ({data.posts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab("feedback")}
+                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                  subTab === "feedback"
+                    ? "bg-accent text-accent-foreground"
+                    : "text-text-secondary hover:text-text-primary"
+                }`}
+              >
+                <MessageSquareHeart className="h-3.5 w-3.5" /> Feedback ({(data.feedback ?? []).length})
+                {(data.stats.openFeedback ?? 0) > 0 && (
+                  <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#f27b6d] px-1 text-[10px] font-bold text-white">
+                    {data.stats.openFeedback}
+                  </span>
+                )}
               </button>
             </div>
 
@@ -609,6 +679,88 @@ export function AdminDashboardPanel() {
                     </button>
                   </div>
                 ))
+              )}
+            </div>
+          )}
+          {/* FEEDBACK TAB (Admin-Only) */}
+          {subTab === "feedback" && (
+            <div className="space-y-2.5">
+              {(data.feedback ?? []).length === 0 ? (
+                <p className="py-6 text-center text-xs text-text-muted">
+                  Noch kein Nutzer-Feedback eingegangen.
+                </p>
+              ) : (
+                (data.feedback ?? []).map((item) => {
+                  const isDone = item.status === "done";
+                  const CatIcon =
+                    item.category === "bug" ? Bug : item.category === "lob" ? Heart : Lightbulb;
+                  const catLabel =
+                    item.category === "bug"
+                      ? "Bug"
+                      : item.category === "lob"
+                        ? "Lob"
+                        : "Idee";
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-2xl border border-border bg-surface-elevated/50 p-4 transition ${
+                        isDone ? "opacity-60" : ""
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-bold text-text-primary">
+                            <CatIcon className="h-3 w-3" /> {catLabel}
+                          </span>
+                          <span className="text-xs font-bold text-text-primary">
+                            {item.authorName}
+                          </span>
+                          {item.authorUsername && (
+                            <span className="text-xs text-text-muted">@{item.authorUsername}</span>
+                          )}
+                          {item.rating !== null && (
+                            <span className="inline-flex items-center gap-0.5 text-xs font-bold text-[#e5a93c]">
+                              <Star className="h-3.5 w-3.5 fill-[#f3c86b] text-[#f3c86b]" />
+                              {item.rating}/5
+                            </span>
+                          )}
+                          <span className="text-[11px] text-text-muted">
+                            · {formatShortDate(item.createdAt)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busyId === item.id}
+                            onClick={() => void handleToggleFeedbackStatus(item)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                              isDone
+                                ? "border-[#58cc3e]/40 bg-[#58cc3e]/15 text-[#3ca828]"
+                                : "border-border bg-surface text-text-secondary hover:border-accent hover:text-text-primary"
+                            }`}
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {isDone ? "Erledigt" : "Abhaken"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === item.id}
+                            onClick={() => void handleDeleteFeedback(item)}
+                            className="rounded-full p-1.5 text-text-muted hover:bg-danger/10 hover:text-danger"
+                            title="Feedback löschen"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <p className="mt-2 whitespace-pre-wrap text-sm text-text-primary">
+                        {item.message}
+                      </p>
+                    </div>
+                  );
+                })
               )}
             </div>
           )}

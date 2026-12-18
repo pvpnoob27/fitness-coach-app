@@ -1,18 +1,22 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Activity,
+  Camera,
   LogIn,
   LogOut,
   Palette,
   Save,
   Settings2,
+  Trash2,
   User as UserIcon,
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
+import { UserAvatar } from "@/components/ui/UserAvatar";
+import { compressImageToAvatarDataUrl } from "@/lib/avatar";
 import { GOAL_LABELS } from "@/lib/format";
 import type { StreakMode, TrainingGoal, WeightUnit } from "@/types";
 
@@ -42,7 +46,9 @@ export default function SettingsPage() {
     user?.heightCm ? String(user.heightCm) : ""
   );
   const [age, setAge] = useState<string>(user?.age ? String(user.age) : "");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatarUrl ?? null);
   const [saving, setSaving] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!user) return;
@@ -58,7 +64,27 @@ export default function SettingsPage() {
     setBodyWeightKg(user.bodyWeightKg ? String(user.bodyWeightKg) : "");
     setHeightCm(user.heightCm ? String(user.heightCm) : "");
     setAge(user.age ? String(user.age) : "");
+    setAvatarUrl(user.avatarUrl ?? null);
   }, [user]);
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToAvatarDataUrl(file, 256);
+      setAvatarUrl(dataUrl);
+      await updateProfile({ avatarUrl: dataUrl });
+      pushToast({ title: "Profilbild aktualisiert", type: "success" });
+    } catch (err) {
+      pushToast({
+        title: "Upload fehlgeschlagen",
+        description: err instanceof Error ? err.message : "Ungültiges Bild",
+        type: "warning",
+      });
+    } finally {
+      e.target.value = "";
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,6 +100,7 @@ export default function SettingsPage() {
       displayName: displayName.trim() || "Athlet",
       username: cleanUsername || user.username,
       bio: bio.trim(),
+      avatarUrl,
       goal,
       weeklyGoal,
       streakMode,
@@ -177,6 +204,43 @@ export default function SettingsPage() {
                 <p className="text-xs text-text-secondary">
                   Lege dein Ziel, deine Gewichtseinheit und deinen Pausen-Timer fest.
                 </p>
+              </div>
+
+              {/* Profile Picture Upload */}
+              <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-surface-elevated/60 p-4">
+                <UserAvatar name={displayName || user.displayName} avatarUrl={avatarUrl} size="lg" />
+                <div className="space-y-2">
+                  <p className="text-sm font-bold text-text-primary">Profilbild</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-accent-foreground hover:bg-accent-strong"
+                    >
+                      <Camera className="h-3.5 w-3.5" /> Bild wählen
+                    </button>
+                    {avatarUrl && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setAvatarUrl(null);
+                          await updateProfile({ avatarUrl: null });
+                          pushToast({ title: "Profilbild entfernt", type: "info" });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-text-secondary hover:text-danger"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Entfernen
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -399,6 +463,43 @@ export default function SettingsPage() {
                 >
                   <LogOut className="h-3.5 w-3.5" /> Abmelden
                 </button>
+              </div>
+
+              {/* Profile Picture Upload */}
+              <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-surface-elevated/60 p-4">
+                <UserAvatar name={displayName || user.displayName} avatarUrl={avatarUrl} size="lg" />
+                <div className="space-y-2">
+                  <p className="text-sm font-bold text-text-primary">Profilbild</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-accent-foreground hover:bg-accent-strong"
+                    >
+                      <Camera className="h-3.5 w-3.5" /> Bild wählen
+                    </button>
+                    {avatarUrl && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setAvatarUrl(null);
+                          await updateProfile({ avatarUrl: null });
+                          pushToast({ title: "Profilbild entfernt", type: "info" });
+                        }}
+                        className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-text-secondary hover:text-danger"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Entfernen
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

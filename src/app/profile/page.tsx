@@ -1,13 +1,30 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import Link from "next/link";
-import { Award, Flame, LogIn, Settings, Target, TrendingUp, Users } from "lucide-react";
+import { Award, Camera, Flame, LogIn, Settings, Target, TrendingUp, Users } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
+import { UserAvatar } from "@/components/ui/UserAvatar";
+import { compressImageToAvatarDataUrl } from "@/lib/avatar";
 import { GOAL_LABELS, formatShortDate, formatVolume } from "@/lib/format";
 
 export default function ProfilePage() {
-  const { user, streakStats, friendships, feedPosts } = useApp();
+  const { user, streakStats, friendships, feedPosts, updateProfile, pushToast } = useApp();
+  const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const handleQuickAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToAvatarDataUrl(file, 256);
+      await updateProfile({ avatarUrl: dataUrl });
+      pushToast({ title: "Profilbild gespeichert", type: "success" });
+    } catch {
+      pushToast({ title: "Bild konnte nicht geladen werden", type: "warning" });
+    } finally {
+      e.target.value = "";
+    }
+  };
 
   if (!user) {
     return (
@@ -34,8 +51,25 @@ export default function ProfilePage() {
       {/* Clean Profile Header Card */}
       <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-border bg-surface p-6">
         <div className="flex items-center gap-4">
-          <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-xl font-extrabold text-accent">
-            {user.displayName.slice(0, 2).toUpperCase()}
+          <div className="relative">
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              onChange={handleQuickAvatarChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="group relative block rounded-2xl focus:outline-none"
+              title="Profilbild ändern"
+            >
+              <UserAvatar name={user.displayName} avatarUrl={user.avatarUrl} size="lg" />
+              <span className="absolute -right-1 -bottom-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-surface bg-accent text-accent-foreground shadow-sm transition group-hover:scale-110">
+                <Camera className="h-3 w-3" />
+              </span>
+            </button>
           </div>
           <div>
             <h1 className="text-2xl font-bold text-text-primary">{user.displayName}</h1>

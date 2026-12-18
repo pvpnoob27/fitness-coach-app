@@ -1,18 +1,25 @@
 "use client";
 
-import React, { useState } from "react";
-import { Check, Plus, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, Check, Plus, Save, Trash2, X } from "lucide-react";
 import type { Exercise, MuscleGroup, WorkoutPlan } from "@/types";
 import { MUSCLE_GROUP_LABELS } from "@/lib/format";
 
 interface CreatePlanModalProps {
   open: boolean;
   exercises: Exercise[];
+  initialPlan?: WorkoutPlan | null;
   onSave: (plan: Omit<WorkoutPlan, "id" | "userId" | "isDefault">) => Promise<void>;
   onClose: () => void;
 }
 
-export function CreatePlanModal({ open, exercises, onSave, onClose }: CreatePlanModalProps) {
+export function CreatePlanModal({
+  open,
+  exercises,
+  initialPlan = null,
+  onSave,
+  onClose,
+}: CreatePlanModalProps) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [estimatedMinutes, setEstimatedMinutes] = useState(45);
@@ -20,12 +27,41 @@ export function CreatePlanModal({ open, exercises, onSave, onClose }: CreatePlan
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    if (!open) return;
+    if (initialPlan) {
+      setName(initialPlan.name);
+      setDescription(initialPlan.description);
+      setEstimatedMinutes(initialPlan.estimatedMinutes);
+      setSelectedIds(initialPlan.exerciseIds);
+    } else {
+      setName("");
+      setDescription("");
+      setEstimatedMinutes(45);
+      setSelectedIds([]);
+    }
+    setSearch("");
+  }, [initialPlan, open]);
+
   if (!open) return null;
+
+  const isEditing = Boolean(initialPlan);
 
   const toggleExercise = (id: string) => {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
+  };
+
+  const moveExercise = (index: number, direction: -1 | 1) => {
+    setSelectedIds((prev) => {
+      const nextIndex = index + direction;
+      if (nextIndex < 0 || nextIndex >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(index, 1);
+      copy.splice(nextIndex, 0, moved);
+      return copy;
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -46,21 +82,32 @@ export function CreatePlanModal({ open, exercises, onSave, onClose }: CreatePlan
       estimatedMinutes,
     });
     setSaving(false);
-    setName("");
-    setDescription("");
-    setSelectedIds([]);
     onClose();
   };
 
-  const filteredExercises = exercises.filter((ex) =>
-    ex.name.toLowerCase().includes(search.trim().toLowerCase())
-  );
+  const filteredExercises = exercises.filter((ex) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      ex.name.toLowerCase().includes(q) ||
+      MUSCLE_GROUP_LABELS[ex.muscleGroup].toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col rounded-3xl border border-border bg-surface p-5 shadow-2xl sm:p-6">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-3xl border border-border bg-surface p-5 shadow-2xl sm:p-6">
         <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
-          <h2 className="text-lg font-bold text-text-primary">Neuen Trainingsplan erstellen</h2>
+          <div>
+            <h2 className="text-lg font-bold text-text-primary">
+              {isEditing ? "Trainingsplan bearbeiten" : "Neuen Trainingsplan erstellen"}
+            </h2>
+            {initialPlan?.isDefault && (
+              <p className="text-[11px] text-text-muted">
+                Änderungen an einem Starter-Plan werden als dein eigener Plan gespeichert.
+              </p>
+            )}
+          </div>
           <button
             type="button"
             onClick={onClose}
@@ -113,17 +160,71 @@ export function CreatePlanModal({ open, exercises, onSave, onClose }: CreatePlan
             />
           </div>
 
-          <div className="flex flex-1 flex-col overflow-hidden">
-            <div className="mb-2 flex items-center justify-between">
+          {/* Selected Exercises Order */}
+          {selectedIds.length > 0 && (
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-text-secondary">
+                Reihenfolge im Plan ({selectedIds.length})
+              </label>
+              <div className="max-h-32 space-y-1 overflow-y-auto rounded-2xl border border-accent/30 bg-accent-soft/40 p-2">
+                {selectedIds.map((id, idx) => {
+                  const ex = exercises.find((e) => e.id === id);
+                  if (!ex) return null;
+                  return (
+                    <div
+                      key={id}
+                      className="flex items-center justify-between gap-2 rounded-xl bg-surface px-3 py-1.5 text-xs"
+                    >
+                      <span className="truncate font-semibold text-text-primary">
+                        {idx + 1}. {ex.name}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => moveExercise(idx, -1)}
+                          disabled={idx === 0}
+                          className="rounded p-1 text-text-muted hover:text-text-primary disabled:opacity-30"
+                          title="Nach oben"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveExercise(idx, 1)}
+                          disabled={idx === selectedIds.length - 1}
+                          className="rounded p-1 text-text-muted hover:text-text-primary disabled:opacity-30"
+                          title="Nach unten"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleExercise(id)}
+                          className="rounded p-1 text-text-muted hover:text-danger"
+                          title="Entfernen"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Exercise Picker List */}
+          <div className="flex min-h-[140px] flex-1 flex-col overflow-hidden">
+            <div className="mb-2 flex items-center justify-between gap-2">
               <label className="text-xs font-semibold text-text-secondary">
-                Übungen auswählen ({selectedIds.length} gewählt) *
+                Übungen hinzufügen / entfernen
               </label>
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filtern..."
-                className="w-40 rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-xs text-text-primary outline-none focus:border-accent"
+                placeholder="Übung oder Muskel suchen..."
+                className="w-48 rounded-lg border border-border bg-surface-elevated px-2.5 py-1 text-xs text-text-primary outline-none focus:border-accent"
               />
             </div>
             <div className="flex-1 space-y-1.5 overflow-y-auto rounded-2xl border border-border bg-surface-elevated/40 p-2">
@@ -147,7 +248,7 @@ export function CreatePlanModal({ open, exercises, onSave, onClose }: CreatePlan
                       </span>
                     </span>
                     <span
-                      className={`flex h-5 w-5 items-center justify-center rounded-md border ${
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
                         checked
                           ? "border-accent bg-accent text-accent-foreground"
                           : "border-border"
@@ -174,7 +275,8 @@ export function CreatePlanModal({ open, exercises, onSave, onClose }: CreatePlan
               disabled={saving || selectedIds.length === 0}
               className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-5 py-2 text-xs font-bold text-accent-foreground transition hover:bg-accent-strong disabled:opacity-40"
             >
-              <Plus className="h-4 w-4" /> Plan speichern
+              {isEditing ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              {isEditing ? "Änderungen speichern" : "Plan speichern"}
             </button>
           </div>
         </form>

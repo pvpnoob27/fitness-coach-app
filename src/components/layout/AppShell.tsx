@@ -4,7 +4,6 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Activity,
   BookOpen,
   CalendarDays,
   Dumbbell,
@@ -17,6 +16,9 @@ import {
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
 import { ToastContainer } from "@/components/layout/ToastContainer";
+import { UserAvatar } from "@/components/ui/UserAvatar";
+
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
@@ -66,9 +68,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Sidebar — clean & minimal */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-surface md:flex">
         <Link href="/" className="flex h-16 items-center gap-3 border-b border-border px-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-accent-foreground shadow-sm">
-            <Activity className="h-5 w-5" />
-          </div>
+          <img
+            src={`${basePath}/icon-192.png`}
+            alt="PulseCoach"
+            className="h-9 w-9 rounded-xl shadow-sm"
+          />
           <div>
             <p className="text-base font-bold tracking-tight text-text-primary">PulseCoach</p>
             <p className="text-[11px] font-medium text-text-muted">Fitness & Coaching</p>
@@ -146,9 +150,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Left: Brand on mobile, Page Title on desktop */}
         <div className="flex items-center gap-2.5">
           <Link href="/" className="flex items-center gap-2 md:hidden">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-              <Activity className="h-4 w-4" />
-            </div>
+            <img
+              src={`${basePath}/icon-192.png`}
+              alt="PulseCoach"
+              className="h-8 w-8 rounded-lg shadow-sm"
+            />
             <span className="text-base font-bold tracking-tight">PulseCoach</span>
           </Link>
           <span className="hidden text-base font-bold text-text-primary md:inline">
@@ -181,9 +187,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               }`}
               title={`Profil: ${user.displayName}`}
             >
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-accent-soft text-[11px] font-bold text-accent">
-                {user.displayName.slice(0, 2).toUpperCase()}
-              </span>
+              <UserAvatar name={user.displayName} avatarUrl={user.avatarUrl} size="xs" />
               <span className="hidden max-w-[110px] truncate sm:inline">{user.displayName}</span>
             </Link>
           ) : (

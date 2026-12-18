@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import type { FriendProfile, WorkoutPost } from "@/types";
 import {
   GOAL_LABELS,
@@ -306,9 +307,11 @@ export default function FriendsPage() {
                   {/* Author Header */}
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-accent-soft text-sm font-extrabold text-accent">
-                        {post.authorName.slice(0, 2).toUpperCase()}
-                      </div>
+                      <UserAvatar
+                        name={post.authorName}
+                        avatarUrl={post.userId === user.id ? user.avatarUrl : post.authorAvatarUrl}
+                        size="md"
+                      />
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-bold text-text-primary">
@@ -518,9 +521,7 @@ export default function FriendsPage() {
                       className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface-elevated/60 p-3"
                     >
                       <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-xs font-bold text-accent">
-                          {person.displayName.slice(0, 2).toUpperCase()}
-                        </div>
+                        <UserAvatar name={person.displayName} avatarUrl={person.avatarUrl} size="sm" />
                         <div>
                           <p className="text-sm font-bold text-text-primary">
                             {person.displayName}
@@ -568,9 +569,11 @@ export default function FriendsPage() {
                     className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface-elevated/60 p-3.5"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent-soft text-xs font-bold text-accent">
-                        {req.otherUser.displayName.slice(0, 2).toUpperCase()}
-                      </div>
+                      <UserAvatar
+                        name={req.otherUser.displayName}
+                        avatarUrl={req.otherUser.avatarUrl}
+                        size="sm"
+                      />
                       <div>
                         <p className="text-sm font-bold text-text-primary">
                           {req.otherUser.displayName}
@@ -647,9 +650,11 @@ export default function FriendsPage() {
                     className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface-elevated/50 p-3.5"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-xs font-bold text-accent">
-                        {fs.otherUser.displayName.slice(0, 2).toUpperCase()}
-                      </div>
+                      <UserAvatar
+                        name={fs.otherUser.displayName}
+                        avatarUrl={fs.otherUser.avatarUrl}
+                        size="sm"
+                      />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold text-text-primary">
                           {fs.otherUser.displayName}

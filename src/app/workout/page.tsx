@@ -7,6 +7,7 @@ import {
   Clock,
   Dumbbell,
   History,
+  Pencil,
   Play,
   Plus,
   Save,
@@ -14,12 +15,45 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
-import type { Exercise, WorkoutExerciseLog, WorkoutPlan, WorkoutSet } from "@/types";
+import type { Exercise, SetType, WorkoutExerciseLog, WorkoutPlan, WorkoutSet } from "@/types";
 import { MUSCLE_GROUP_LABELS, formatDuration, generateId } from "@/lib/format";
 import { getLastExercisePerformance } from "@/lib/streaks";
 import { RestTimer } from "@/components/workout/RestTimer";
 import { ExercisePickerModal } from "@/components/workout/ExercisePickerModal";
 import { CreatePlanModal } from "@/components/workout/CreatePlanModal";
+
+const SET_TYPE_META: Record<
+  SetType,
+  { short: string; label: string; badgeClass: string }
+> = {
+  normal: {
+    short: "N",
+    label: "Normal",
+    badgeClass: "bg-surface text-text-secondary border-border",
+  },
+  warmup: {
+    short: "W",
+    label: "Warm-up",
+    badgeClass: "bg-warning/20 text-warning border-warning/40",
+  },
+  superset: {
+    short: "S",
+    label: "Supersatz",
+    badgeClass: "bg-accent-secondary/20 text-accent-secondary border-accent-secondary/40",
+  },
+  dropset: {
+    short: "D",
+    label: "Dropsatz",
+    badgeClass: "bg-purple-500/20 text-purple-400 border-purple-500/40",
+  },
+  failure: {
+    short: "F",
+    label: "Failure",
+    badgeClass: "bg-danger/20 text-danger border-danger/40",
+  },
+};
+
+const SET_TYPE_ORDER: SetType[] = ["normal", "warmup", "superset", "dropset", "failure"];
 
 export default function WorkoutPage() {
   const router = useRouter();
@@ -32,6 +66,7 @@ export default function WorkoutPage() {
     setActiveDraft,
     saveWorkoutSession,
     addWorkoutPlan,
+    updateWorkoutPlan,
     deleteWorkoutPlan,
     pushToast,
   } = useApp();
@@ -44,6 +79,7 @@ export default function WorkoutPage() {
   const [restTrigger, setRestTrigger] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<WorkoutPlan | null>(null);
   const [saving, setSaving] = useState(false);
   const [shareToFeed, setShareToFeed] = useState(true);
 
@@ -272,7 +308,10 @@ export default function WorkoutPage() {
           </div>
           <button
             type="button"
-            onClick={() => setPlanModalOpen(true)}
+            onClick={() => {
+              setEditingPlan(null);
+              setPlanModalOpen(true);
+            }}
             className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:border-accent"
           >
             <Plus className="h-4 w-4 text-accent" /> Neuer Plan
@@ -321,16 +360,29 @@ export default function WorkoutPage() {
                         </span>
                       ))}
                     </div>
-                    {!plan.isDefault && (
+                    <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => void deleteWorkoutPlan(plan.id)}
-                        className="rounded-lg p-1.5 text-text-muted hover:bg-danger/10 hover:text-danger"
-                        title="Plan löschen"
+                        onClick={() => {
+                          setEditingPlan(plan);
+                          setPlanModalOpen(true);
+                        }}
+                        className="rounded-lg p-1.5 text-text-muted hover:bg-surface-hover hover:text-accent"
+                        title="Plan bearbeiten"
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Pencil className="h-4 w-4" />
                       </button>
-                    )}
+                      {!plan.isDefault && (
+                        <button
+                          type="button"
+                          onClick={() => void deleteWorkoutPlan(plan.id)}
+                          className="rounded-lg p-1.5 text-text-muted hover:bg-danger/10 hover:text-danger"
+                          title="Plan löschen"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <h3 className="mt-3 text-base font-bold text-text-primary">{plan.name}</h3>
                   <p className="mt-1 text-xs text-text-secondary">{plan.description}</p>
@@ -354,10 +406,18 @@ export default function WorkoutPage() {
         <CreatePlanModal
           open={planModalOpen}
           exercises={exercises}
+          initialPlan={editingPlan}
           onSave={async (plan) => {
-            await addWorkoutPlan(plan);
+            if (editingPlan) {
+              await updateWorkoutPlan(editingPlan.id, plan);
+            } else {
+              await addWorkoutPlan(plan);
+            }
           }}
-          onClose={() => setPlanModalOpen(false)}
+          onClose={() => {
+            setPlanModalOpen(false);
+            setEditingPlan(null);
+          }}
         />
       </div>
     );
@@ -502,8 +562,16 @@ export default function WorkoutPage() {
 
                 {/* Sets Table */}
                 <div className="space-y-2">
-                  <div className="grid grid-cols-[2.2rem_1fr_1fr_4.2rem_2.6rem_2rem] items-center gap-2 px-1 text-[11px] font-bold tracking-wider text-text-muted uppercase">
-                    <span>Satz</span>
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-text-muted">
+                    <span>Satz-Typ antippen:</span>
+                    <span className="rounded bg-warning/15 px-1.5 py-0.5 font-semibold text-warning">W = Warm-up</span>
+                    <span className="rounded bg-accent-secondary/15 px-1.5 py-0.5 font-semibold text-accent-secondary">S = Supersatz</span>
+                    <span className="rounded bg-purple-500/15 px-1.5 py-0.5 font-semibold text-purple-400">D = Dropsatz</span>
+                    <span className="rounded bg-danger/15 px-1.5 py-0.5 font-semibold text-danger">F = Failure</span>
+                  </div>
+
+                  <div className="grid grid-cols-[2.6rem_1fr_1fr_4rem_2.6rem_2rem] items-center gap-2 px-1 text-[11px] font-bold tracking-wider text-text-muted uppercase">
+                    <span>Typ</span>
                     <span>Gewicht ({unit})</span>
                     <span>Reps</span>
                     <span>RPE</span>
@@ -511,18 +579,31 @@ export default function WorkoutPage() {
                     <span />
                   </div>
 
-                  {exLog.sets.map((s, idx) => (
-                    <div
-                      key={s.id}
-                      className={`grid grid-cols-[2.2rem_1fr_1fr_4.2rem_2.6rem_2rem] items-center gap-2 rounded-2xl border p-1.5 transition ${
-                        s.completed
-                          ? "border-accent/40 bg-accent-soft"
-                          : "border-border bg-surface-elevated/50"
-                      }`}
-                    >
-                      <span className="text-center text-xs font-bold text-text-secondary">
-                        {idx + 1}
-                      </span>
+                  {exLog.sets.map((s, idx) => {
+                    const currentType: SetType = s.setType ?? "normal";
+                    const meta = SET_TYPE_META[currentType];
+                    const nextType =
+                      SET_TYPE_ORDER[
+                        (SET_TYPE_ORDER.indexOf(currentType) + 1) % SET_TYPE_ORDER.length
+                      ];
+
+                    return (
+                      <div
+                        key={s.id}
+                        className={`grid grid-cols-[2.6rem_1fr_1fr_4rem_2.6rem_2rem] items-center gap-2 rounded-2xl border p-1.5 transition ${
+                          s.completed
+                            ? "border-accent/40 bg-accent-soft"
+                            : "border-border bg-surface-elevated/50"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => updateSet(exLog.id, s.id, { setType: nextType })}
+                          title={`Typ: ${meta.label} — tippen zum Wechseln`}
+                          className={`flex h-9 w-9 items-center justify-center rounded-xl border text-xs font-extrabold transition hover:scale-105 ${meta.badgeClass}`}
+                        >
+                          {currentType === "normal" ? idx + 1 : meta.short}
+                        </button>
 
                       <input
                         type="number"
@@ -577,16 +658,17 @@ export default function WorkoutPage() {
                         <Check className="h-4 w-4" />
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => deleteSet(exLog.id, s.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:text-danger"
-                        aria-label="Satz löschen"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+                        <button
+                          type="button"
+                          onClick={() => deleteSet(exLog.id, s.id)}
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:text-danger"
+                          aria-label="Satz löschen"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <button

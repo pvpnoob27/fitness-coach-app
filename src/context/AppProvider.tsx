@@ -70,6 +70,10 @@ interface AppContextValue {
   ) => Promise<WorkoutSession>;
   deleteWorkoutSession: (sessionId: string) => Promise<void>;
   addWorkoutPlan: (plan: Omit<WorkoutPlan, "id" | "userId" | "isDefault">) => Promise<WorkoutPlan>;
+  updateWorkoutPlan: (
+    planId: string,
+    patch: Omit<WorkoutPlan, "id" | "userId" | "isDefault">
+  ) => Promise<void>;
   deleteWorkoutPlan: (planId: string) => Promise<void>;
   loadDemoData: () => void;
   // Social / Friends & Feed
@@ -241,13 +245,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (otherIds.length > 0) {
           const { data: otherProfs } = await supabase
             .from("profiles")
-            .select("id, display_name, username, goal, bio")
+            .select("id, display_name, username, avatar_url, goal, bio")
             .in("id", otherIds);
           for (const p of otherProfs ?? []) {
             profileMap.set(p.id, {
               id: p.id,
               displayName: p.display_name,
               username: p.username || makeDefaultUsername(p.display_name, p.id),
+              avatarUrl: p.avatar_url ?? null,
               goal: p.goal,
               bio: p.bio ?? "",
             });
@@ -321,6 +326,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             workoutId: p.workout_id,
             authorName: p.author_name,
             authorUsername: p.author_username ?? undefined,
+            authorAvatarUrl: p.author_avatar_url ?? null,
             title: p.title,
             caption: p.caption ?? "",
             durationSeconds: Number(p.duration_seconds ?? 0),
@@ -522,6 +528,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   displayName: prof.display_name,
                   username: prof.username || makeDefaultUsername(prof.display_name, prof.id),
                   bio: prof.bio ?? "",
+                  avatarUrl: prof.avatar_url ?? null,
                   goal: prof.goal,
                   weeklyGoal: prof.weekly_goal,
                   streakMode: prof.streak_mode,
@@ -616,6 +623,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           display_name: updated.displayName,
           username: updated.username?.trim().toLowerCase() || null,
           bio: updated.bio ?? "",
+          avatar_url: updated.avatarUrl ?? null,
           goal: updated.goal,
           weekly_goal: updated.weeklyGoal,
           streak_mode: updated.streakMode,
@@ -723,6 +731,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 displayName: prof.display_name,
                 username: prof.username || makeDefaultUsername(prof.display_name, prof.id),
                 bio: prof.bio ?? "",
+                avatarUrl: prof.avatar_url ?? null,
                 goal: prof.goal,
                 weeklyGoal: prof.weekly_goal,
                 streakMode: prof.streak_mode,
@@ -877,6 +886,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         workoutId: session.id,
         authorName: user.displayName,
         authorUsername: user.username,
+        authorAvatarUrl: user.avatarUrl ?? null,
         title: session.title,
         caption: caption.trim() || session.notes || "",
         durationSeconds: session.durationSeconds,
@@ -902,6 +912,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           workout_id: session.id,
           author_name: post.authorName,
           author_username: post.authorUsername ?? null,
+          author_avatar_url: post.authorAvatarUrl ?? null,
           title: post.title,
           caption: post.caption,
           duration_seconds: post.durationSeconds,
@@ -1047,6 +1058,61 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [customPlans, pushToast, user]
   );
 
+  const updateWorkoutPlan = useCallback(
+    async (planId: string, patch: Omit<WorkoutPlan, "id" | "userId" | "isDefault">) => {
+      const existingCustom = customPlans.find((p) => p.id === planId);
+      const isOverridingDefault = !existingCustom;
+
+      const updatedPlan: WorkoutPlan = {
+        ...patch,
+        id: isOverridingDefault ? generateId("plan") : planId,
+        userId: user?.id,
+        isDefault: false,
+      };
+
+      const next = isOverridingDefault
+        ? [updatedPlan, ...customPlans]
+        : customPlans.map((p) => (p.id === planId ? updatedPlan : p));
+
+      setCustomPlans(next);
+      if (user) {
+        safeWriteJSON(`${STORAGE_KEYS.PLANS_PREFIX}${user.id}`, next);
+        const supabase = getSupabaseBrowserClient();
+        if (supabase && !user.id.startsWith("local-")) {
+          if (isOverridingDefault) {
+            await supabase.from("workout_plans").insert({
+              id: updatedPlan.id,
+              user_id: user.id,
+              name: updatedPlan.name,
+              description: updatedPlan.description,
+              muscle_focus: updatedPlan.muscleFocus,
+              exercise_ids: updatedPlan.exerciseIds,
+              estimated_minutes: updatedPlan.estimatedMinutes,
+            });
+          } else {
+            await supabase
+              .from("workout_plans")
+              .update({
+                name: updatedPlan.name,
+                description: updatedPlan.description,
+                muscle_focus: updatedPlan.muscleFocus,
+                exercise_ids: updatedPlan.exerciseIds,
+                estimated_minutes: updatedPlan.estimatedMinutes,
+              })
+              .eq("id", planId)
+              .eq("user_id", user.id);
+          }
+        }
+      }
+      pushToast({
+        title: isOverridingDefault ? "Plan als eigene Kopie gespeichert" : "Trainingsplan aktualisiert",
+        description: updatedPlan.name,
+        type: "success",
+      });
+    },
+    [customPlans, pushToast, user]
+  );
+
   const deleteWorkoutPlan = useCallback(
     async (planId: string) => {
       const next = customPlans.filter((p) => p.id !== planId);
@@ -1091,7 +1157,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (supabase && user && !user.id.startsWith("local-")) {
         const { data } = await supabase
           .from("profiles")
-          .select("id, display_name, username, goal, bio")
+          .select("id, display_name, username, avatar_url, goal, bio")
           .neq("id", user.id)
           .or(`display_name.ilike.%${q}%,username.ilike.%${q}%`)
           .limit(15);
@@ -1100,6 +1166,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           id: p.id,
           displayName: p.display_name,
           username: p.username || makeDefaultUsername(p.display_name, p.id),
+          avatarUrl: p.avatar_url ?? null,
           goal: p.goal,
           bio: p.bio ?? "",
         }));
@@ -1353,6 +1420,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveWorkoutSession,
     deleteWorkoutSession,
     addWorkoutPlan,
+    updateWorkoutPlan,
     deleteWorkoutPlan,
     loadDemoData,
     friendships,

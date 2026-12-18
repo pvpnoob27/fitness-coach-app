@@ -286,20 +286,40 @@ export default function HistoryPage() {
                         </span>
                       </div>
                       <div className="mt-2 flex flex-wrap gap-1.5">
-                        {ex.sets.map((s, i) => (
-                          <span
-                            key={s.id}
-                            className={`rounded-lg px-2 py-0.5 text-xs font-medium tabular-nums ${
-                              s.isPR
-                                ? "bg-warning/20 font-bold text-warning"
-                                : "bg-surface text-text-secondary"
-                            }`}
-                          >
-                            {i + 1}. {s.weight > 0 ? `${s.weight}${unit} × ` : ""}
-                            {s.reps}
-                            {s.rpe ? ` (RPE ${s.rpe})` : ""}
-                          </span>
-                        ))}
+                        {ex.sets.map((s, i) => {
+                          const typeTag =
+                            s.setType === "warmup"
+                              ? "W"
+                              : s.setType === "superset"
+                                ? "S"
+                                : s.setType === "dropset"
+                                  ? "D"
+                                  : s.setType === "failure"
+                                    ? "F"
+                                    : `${i + 1}.`;
+                          return (
+                            <span
+                              key={s.id}
+                              className={`rounded-lg px-2 py-0.5 text-xs font-medium tabular-nums ${
+                                s.isPR
+                                  ? "bg-warning/20 font-bold text-warning"
+                                  : s.setType === "warmup"
+                                    ? "bg-warning/15 text-warning"
+                                    : s.setType === "superset"
+                                      ? "bg-accent-secondary/15 text-accent-secondary"
+                                      : s.setType === "dropset"
+                                        ? "bg-purple-500/15 text-purple-400"
+                                        : s.setType === "failure"
+                                          ? "bg-danger/15 text-danger"
+                                          : "bg-surface text-text-secondary"
+                              }`}
+                            >
+                              {typeTag} {s.weight > 0 ? `${s.weight}${unit} × ` : ""}
+                              {s.reps}
+                              {s.rpe ? ` (RPE ${s.rpe})` : ""}
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}

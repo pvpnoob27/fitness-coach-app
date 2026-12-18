@@ -28,12 +28,15 @@ export type TrainingGoal =
   | "ausdauer"
   | "gesundheit";
 
+export type SetType = "normal" | "warmup" | "superset" | "dropset" | "failure";
+
 export interface UserProfile {
   id: string;
   email: string;
   displayName: string;
   username?: string;
   bio?: string;
+  avatarUrl?: string | null;
   goal: TrainingGoal;
   weeklyGoal: number; // e.g., 3 workouts per week
   streakMode: StreakMode;
@@ -51,6 +54,7 @@ export interface FriendProfile {
   id: string;
   displayName: string;
   username: string;
+  avatarUrl?: string | null;
   goal: TrainingGoal;
   bio?: string;
 }
@@ -86,6 +90,7 @@ export interface WorkoutPost {
   workoutId?: string | null;
   authorName: string;
   authorUsername?: string;
+  authorAvatarUrl?: string | null;
   title: string;
   caption: string;
   durationSeconds: number;
@@ -118,6 +123,7 @@ export interface WorkoutSet {
   weight: number;
   reps: number;
   rpe?: number | null; // 6 - 10
+  setType?: SetType;
   completed: boolean;
   isPR?: boolean;
 }

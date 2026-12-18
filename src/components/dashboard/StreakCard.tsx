@@ -40,8 +40,8 @@ export function StreakCard({ stats }: StreakCardProps) {
         </div>
 
         <Link
-          href="/profile"
-          title="Streak-Ziel im Profil anpassen"
+          href="/settings"
+          title="Streak-Ziel in den Einstellungen anpassen"
           className="rounded-xl border border-border bg-surface/80 p-2 text-text-muted transition hover:border-accent hover:text-text-primary"
         >
           <Settings2 className="h-4 w-4" />

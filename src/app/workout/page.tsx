@@ -45,6 +45,7 @@ export default function WorkoutPage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [shareToFeed, setShareToFeed] = useState(true);
 
   // Live elapsed timer
   useEffect(() => {
@@ -240,19 +241,22 @@ export default function WorkoutPage() {
       }))
       .filter((ex) => ex.sets.length > 0);
 
-    await saveWorkoutSession({
-      title: activeDraft.title.trim() || "Workout",
-      planId: activeDraft.planId ?? null,
-      startedAt: activeDraft.startedAt,
-      completedAt: new Date().toISOString(),
-      durationSeconds: Math.max(60, elapsedSeconds),
-      notes: activeDraft.notes.trim() || undefined,
-      exercises: cleanedExercises,
-      totalVolume: liveStats.volume,
-      totalSets: liveStats.completedSets,
-    });
+    await saveWorkoutSession(
+      {
+        title: activeDraft.title.trim() || "Workout",
+        planId: activeDraft.planId ?? null,
+        startedAt: activeDraft.startedAt,
+        completedAt: new Date().toISOString(),
+        durationSeconds: Math.max(60, elapsedSeconds),
+        notes: activeDraft.notes.trim() || undefined,
+        exercises: cleanedExercises,
+        totalVolume: liveStats.volume,
+        totalSets: liveStats.completedSets,
+      },
+      { shareToFeed, caption: activeDraft.notes.trim(), visibility: "friends" }
+    );
     setSaving(false);
-    router.push("/history");
+    router.push(shareToFeed ? "/friends" : "/history");
   };
 
   // ===================== LAUNCHER STATE (NO ACTIVE WORKOUT) =====================
@@ -607,19 +611,36 @@ export default function WorkoutPage() {
         <Plus className="h-4 w-4" /> Übung hinzufügen
       </button>
 
-      <div className="rounded-3xl border border-border bg-surface p-4">
-        <label className="mb-1.5 block text-xs font-semibold text-text-secondary">
-          Workout-Notizen (optional)
+      <div className="space-y-3 rounded-3xl border border-border bg-surface p-4">
+        <div>
+          <label className="mb-1.5 block text-xs font-semibold text-text-secondary">
+            Workout-Notizen / Feed-Kommentar (optional)
+          </label>
+          <textarea
+            rows={2}
+            value={activeDraft.notes}
+            onChange={(e) =>
+              setActiveDraft((prev) => (prev ? { ...prev, notes: e.target.value } : null))
+            }
+            placeholder="Wie lief das Training? Wird beim Teilen auch als Beitragstext genutzt..."
+            className="w-full rounded-xl border border-border bg-surface-elevated p-3 text-sm text-text-primary outline-none focus:border-accent"
+          />
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-border bg-surface-elevated/60 px-3.5 py-2.5">
+          <div>
+            <p className="text-xs font-bold text-text-primary">Im Freunde-Feed als Beitrag teilen</p>
+            <p className="text-[11px] text-text-muted">
+              Deine Freunde sehen dein Workout und können Kudos & Kommentare dalassen.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            checked={shareToFeed}
+            onChange={(e) => setShareToFeed(e.target.checked)}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
         </label>
-        <textarea
-          rows={2}
-          value={activeDraft.notes}
-          onChange={(e) =>
-            setActiveDraft((prev) => (prev ? { ...prev, notes: e.target.value } : null))
-          }
-          placeholder="Wie lief das Training? Energielevel, Technik-Fokus..."
-          className="w-full rounded-xl border border-border bg-surface-elevated p-3 text-sm text-text-primary outline-none focus:border-accent"
-        />
       </div>
 
       <ExercisePickerModal

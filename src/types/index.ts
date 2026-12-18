@@ -32,6 +32,8 @@ export interface UserProfile {
   id: string;
   email: string;
   displayName: string;
+  username?: string;
+  bio?: string;
   goal: TrainingGoal;
   weeklyGoal: number; // e.g., 3 workouts per week
   streakMode: StreakMode;
@@ -43,6 +45,59 @@ export interface UserProfile {
   heightCm?: number | null;
   age?: number | null;
   createdAt: string;
+}
+
+export interface FriendProfile {
+  id: string;
+  displayName: string;
+  username: string;
+  goal: TrainingGoal;
+  bio?: string;
+}
+
+export interface Friendship {
+  id: string;
+  requesterId: string;
+  addresseeId: string;
+  status: "pending" | "accepted" | "declined";
+  createdAt: string;
+  otherUser: FriendProfile;
+}
+
+export interface PostExerciseSummary {
+  name: string;
+  muscleGroup: MuscleGroup;
+  setsCount: number;
+  bestSet: string;
+}
+
+export interface PostComment {
+  id: string;
+  postId: string;
+  userId: string;
+  authorName: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface WorkoutPost {
+  id: string;
+  userId: string;
+  workoutId?: string | null;
+  authorName: string;
+  authorUsername?: string;
+  title: string;
+  caption: string;
+  durationSeconds: number;
+  totalVolume: number;
+  totalSets: number;
+  prCount: number;
+  exercisesSummary: PostExerciseSummary[];
+  visibility: "friends" | "public";
+  createdAt: string;
+  likesCount: number;
+  likedByMe: boolean;
+  comments: PostComment[];
 }
 
 export interface Exercise {

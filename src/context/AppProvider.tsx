@@ -4,15 +4,21 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import type {
   ActiveWorkoutDraft,
   Exercise,
+  FriendProfile,
+  Friendship,
+  PostComment,
+  PostExerciseSummary,
   StreakStats,
   ThemeId,
   ToastMessage,
   UserProfile,
   WorkoutPlan,
+  WorkoutPost,
   WorkoutSession,
 } from "@/types";
 import { DEFAULT_EXERCISES } from "@/data/exercises";
 import { DEFAULT_WORKOUT_PLANS, createDemoWorkouts } from "@/data/plans";
+import { DEMO_ATHLETES, createDemoFeedPosts } from "@/data/social";
 import { DEFAULT_THEME, isValidTheme } from "@/lib/themes";
 import { calculateStreakStats, getPersonalBestWeight } from "@/lib/streaks";
 import { generateId } from "@/lib/format";
@@ -26,6 +32,8 @@ const STORAGE_KEYS = {
   CUSTOM_EXERCISES_PREFIX: "pulsecoach_custom_exercises_",
   PLANS_PREFIX: "pulsecoach_plans_",
   DRAFT_PREFIX: "pulsecoach_draft_",
+  FRIENDS_PREFIX: "pulsecoach_friends_",
+  POSTS_PREFIX: "pulsecoach_posts_",
 };
 
 interface LocalStoredUser {
@@ -56,11 +64,31 @@ interface AppContextValue {
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>;
   addCustomExercise: (exercise: Omit<Exercise, "id" | "isCustom" | "userId">) => Promise<Exercise>;
   deleteCustomExercise: (exerciseId: string) => Promise<void>;
-  saveWorkoutSession: (session: Omit<WorkoutSession, "id" | "userId">) => Promise<WorkoutSession>;
+  saveWorkoutSession: (
+    session: Omit<WorkoutSession, "id" | "userId">,
+    shareOptions?: { shareToFeed: boolean; caption?: string; visibility?: "friends" | "public" }
+  ) => Promise<WorkoutSession>;
   deleteWorkoutSession: (sessionId: string) => Promise<void>;
   addWorkoutPlan: (plan: Omit<WorkoutPlan, "id" | "userId" | "isDefault">) => Promise<WorkoutPlan>;
   deleteWorkoutPlan: (planId: string) => Promise<void>;
   loadDemoData: () => void;
+  // Social / Friends & Feed
+  friendships: Friendship[];
+  feedPosts: WorkoutPost[];
+  socialLoading: boolean;
+  refreshSocial: () => Promise<void>;
+  searchUsers: (query: string) => Promise<FriendProfile[]>;
+  sendFriendRequest: (target: FriendProfile) => Promise<void>;
+  respondFriendRequest: (friendshipId: string, accept: boolean) => Promise<void>;
+  removeFriend: (friendshipId: string) => Promise<void>;
+  createWorkoutPost: (
+    session: WorkoutSession,
+    caption?: string,
+    visibility?: "friends" | "public"
+  ) => Promise<void>;
+  toggleLikePost: (postId: string) => Promise<void>;
+  addPostComment: (postId: string, content: string) => Promise<void>;
+  deleteWorkoutPost: (postId: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -74,11 +102,28 @@ function simpleHash(input: string): string {
   return String(hash);
 }
 
-function createDefaultProfile(id: string, email: string, displayName: string, theme: ThemeId): UserProfile {
+function makeDefaultUsername(displayName: string, id: string): string {
+  const clean = displayName
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "")
+    .slice(0, 14);
+  const suffix = id.replace(/[^a-z0-9]/gi, "").slice(0, 4).toLowerCase() || "1001";
+  return `${clean || "athlet"}_${suffix}`;
+}
+
+function createDefaultProfile(
+  id: string,
+  email: string,
+  displayName: string,
+  theme: ThemeId
+): UserProfile {
+  const name = displayName.trim() || email.split("@")[0] || "Athlet";
   return {
     id,
     email,
-    displayName: displayName.trim() || email.split("@")[0] || "Athlet",
+    displayName: name,
+    username: makeDefaultUsername(name, id),
+    bio: "",
     goal: "muskelaufbau",
     weeklyGoal: 3,
     streakMode: "weekly",
@@ -113,6 +158,28 @@ function safeWriteJSON(key: string, value: unknown): void {
   }
 }
 
+function buildExercisesSummary(session: WorkoutSession, unit: "kg" | "lbs"): PostExerciseSummary[] {
+  return session.exercises.slice(0, 4).map((ex) => {
+    const completed = ex.sets.filter((s) => s.completed);
+    let bestWeight = 0;
+    let bestReps = 0;
+    for (const s of completed) {
+      if (s.weight > bestWeight || (s.weight === bestWeight && s.reps > bestReps)) {
+        bestWeight = s.weight;
+        bestReps = s.reps;
+      }
+    }
+    const bestSet =
+      bestWeight > 0 ? `${bestWeight} ${unit} × ${bestReps}` : `${bestReps} Wdh.`;
+    return {
+      name: ex.exerciseName,
+      muscleGroup: ex.muscleGroup,
+      setsCount: completed.length,
+      bestSet,
+    };
+  });
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const supabaseEnabled = isSupabaseConfigured();
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -123,6 +190,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [customPlans, setCustomPlans] = useState<WorkoutPlan[]>([]);
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Social state
+  const [friendships, setFriendships] = useState<Friendship[]>([]);
+  const [feedPosts, setFeedPosts] = useState<WorkoutPost[]>([]);
+  const [socialLoading, setSocialLoading] = useState(false);
 
   const pushToast = useCallback((toast: Omit<ToastMessage, "id">) => {
     const id = generateId("toast");
@@ -136,7 +208,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Apply theme to HTML attribute
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.setAttribute("data-theme", theme);
@@ -146,9 +217,181 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [theme]);
 
+  const loadSocialForProfile = useCallback(async (profile: UserProfile) => {
+    setSocialLoading(true);
+    const supabase = getSupabaseBrowserClient();
+
+    if (supabase && !profile.id.startsWith("local-")) {
+      try {
+        const { data: fsRows } = await supabase
+          .from("friendships")
+          .select("*")
+          .or(`requester_id.eq.${profile.id},addressee_id.eq.${profile.id}`)
+          .order("created_at", { ascending: false });
+
+        const otherIds = Array.from(
+          new Set(
+            (fsRows ?? []).map((r) =>
+              r.requester_id === profile.id ? r.addressee_id : r.requester_id
+            )
+          )
+        );
+
+        let profileMap = new Map<string, FriendProfile>();
+        if (otherIds.length > 0) {
+          const { data: otherProfs } = await supabase
+            .from("profiles")
+            .select("id, display_name, username, goal, bio")
+            .in("id", otherIds);
+          for (const p of otherProfs ?? []) {
+            profileMap.set(p.id, {
+              id: p.id,
+              displayName: p.display_name,
+              username: p.username || makeDefaultUsername(p.display_name, p.id),
+              goal: p.goal,
+              bio: p.bio ?? "",
+            });
+          }
+        }
+
+        const mappedFriendships: Friendship[] = (fsRows ?? []).map((r) => {
+          const otherId = r.requester_id === profile.id ? r.addressee_id : r.requester_id;
+          return {
+            id: r.id,
+            requesterId: r.requester_id,
+            addresseeId: r.addressee_id,
+            status: r.status,
+            createdAt: r.created_at,
+            otherUser: profileMap.get(otherId) ?? {
+              id: otherId,
+              displayName: "Athlet",
+              username: "athlet",
+              goal: "muskelaufbau",
+            },
+          };
+        });
+        setFriendships(mappedFriendships);
+
+        const { data: postRows } = await supabase
+          .from("workout_posts")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(40);
+
+        const postIds = (postRows ?? []).map((p) => p.id);
+        let likesByPost = new Map<string, { count: number; likedByMe: boolean }>();
+        let commentsByPost = new Map<string, PostComment[]>();
+
+        if (postIds.length > 0) {
+          const [{ data: likeRows }, { data: commentRows }] = await Promise.all([
+            supabase.from("post_likes").select("post_id, user_id").in("post_id", postIds),
+            supabase
+              .from("post_comments")
+              .select("*")
+              .in("post_id", postIds)
+              .order("created_at", { ascending: true }),
+          ]);
+
+          for (const l of likeRows ?? []) {
+            const cur = likesByPost.get(l.post_id) ?? { count: 0, likedByMe: false };
+            cur.count += 1;
+            if (l.user_id === profile.id) cur.likedByMe = true;
+            likesByPost.set(l.post_id, cur);
+          }
+
+          for (const c of commentRows ?? []) {
+            const list = commentsByPost.get(c.post_id) ?? [];
+            list.push({
+              id: c.id,
+              postId: c.post_id,
+              userId: c.user_id,
+              authorName: c.author_name,
+              content: c.content,
+              createdAt: c.created_at,
+            });
+            commentsByPost.set(c.post_id, list);
+          }
+        }
+
+        const mappedPosts: WorkoutPost[] = (postRows ?? []).map((p) => {
+          const likeMeta = likesByPost.get(p.id) ?? { count: 0, likedByMe: false };
+          return {
+            id: p.id,
+            userId: p.user_id,
+            workoutId: p.workout_id,
+            authorName: p.author_name,
+            authorUsername: p.author_username ?? undefined,
+            title: p.title,
+            caption: p.caption ?? "",
+            durationSeconds: Number(p.duration_seconds ?? 0),
+            totalVolume: Number(p.total_volume ?? 0),
+            totalSets: Number(p.total_sets ?? 0),
+            prCount: Number(p.pr_count ?? 0),
+            exercisesSummary: p.exercises_summary ?? [],
+            visibility: p.visibility ?? "friends",
+            createdAt: p.created_at,
+            likesCount: likeMeta.count,
+            likedByMe: likeMeta.likedByMe,
+            comments: commentsByPost.get(p.id) ?? [],
+          };
+        });
+        setFeedPosts(mappedPosts);
+      } catch {
+        // Fallback to local state on transient error
+      } finally {
+        setSocialLoading(false);
+      }
+      return;
+    }
+
+    // Local fallback mode: pre-seed 1 demo friend + 2 demo posts if empty so user can explore immediately
+    const storedFriends = safeReadJSON<Friendship[] | null>(
+      `${STORAGE_KEYS.FRIENDS_PREFIX}${profile.id}`,
+      null
+    );
+    const storedPosts = safeReadJSON<WorkoutPost[] | null>(
+      `${STORAGE_KEYS.POSTS_PREFIX}${profile.id}`,
+      null
+    );
+
+    if (storedFriends) {
+      setFriendships(storedFriends);
+    } else {
+      const initialFriends: Friendship[] = [
+        {
+          id: "demo-fs-1",
+          requesterId: DEMO_ATHLETES[0].id,
+          addresseeId: profile.id,
+          status: "accepted",
+          createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
+          otherUser: DEMO_ATHLETES[0],
+        },
+        {
+          id: "demo-fs-2",
+          requesterId: DEMO_ATHLETES[1].id,
+          addresseeId: profile.id,
+          status: "pending",
+          createdAt: new Date(Date.now() - 3600000 * 6).toISOString(),
+          otherUser: DEMO_ATHLETES[1],
+        },
+      ];
+      setFriendships(initialFriends);
+      safeWriteJSON(`${STORAGE_KEYS.FRIENDS_PREFIX}${profile.id}`, initialFriends);
+    }
+
+    if (storedPosts) {
+      setFeedPosts(storedPosts);
+    } else {
+      const initialPosts = createDemoFeedPosts();
+      setFeedPosts(initialPosts);
+      safeWriteJSON(`${STORAGE_KEYS.POSTS_PREFIX}${profile.id}`, initialPosts);
+    }
+
+    setSocialLoading(false);
+  }, []);
+
   const loadUserData = useCallback(
     async (profile: UserProfile) => {
-      // 1. Load local fallback immediately for instant UX
       const localWorkouts = safeReadJSON<WorkoutSession[]>(
         `${STORAGE_KEYS.WORKOUTS_PREFIX}${profile.id}`,
         []
@@ -175,7 +418,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setThemeState(profile.theme);
       }
 
-      // 2. If Supabase is configured, hydrate from Postgres
+      void loadSocialForProfile(profile);
+
       const supabase = getSupabaseBrowserClient();
       if (!supabase) return;
 
@@ -250,12 +494,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Keep local fallback seamlessly
       }
     },
-    []
+    [loadSocialForProfile]
   );
 
-  // Initial bootstrap: theme + auth session
   useEffect(() => {
-    const savedTheme = typeof window !== "undefined" ? window.localStorage.getItem(STORAGE_KEYS.THEME) : null;
+    const savedTheme =
+      typeof window !== "undefined" ? window.localStorage.getItem(STORAGE_KEYS.THEME) : null;
     const initialTheme: ThemeId = isValidTheme(savedTheme) ? savedTheme : DEFAULT_THEME;
     setThemeState(initialTheme);
 
@@ -276,6 +520,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   id: prof.id,
                   email: prof.email,
                   displayName: prof.display_name,
+                  username: prof.username || makeDefaultUsername(prof.display_name, prof.id),
+                  bio: prof.bio ?? "",
                   goal: prof.goal,
                   weeklyGoal: prof.weekly_goal,
                   streakMode: prof.streak_mode,
@@ -298,21 +544,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             await loadUserData(profile);
           }
         } catch {
-          // Fall back to unauthenticated state
+          // Unauthenticated
         } finally {
           setAuthLoading(false);
         }
         return;
       }
 
-      // Local mode: restore active local user or auto-create a Guest Athlete so the app works immediately
       const users = safeReadJSON<LocalStoredUser[]>(STORAGE_KEYS.LOCAL_USERS, []);
-      const activeId = typeof window !== "undefined" ? window.localStorage.getItem(STORAGE_KEYS.LOCAL_ACTIVE_USER) : null;
+      const activeId =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem(STORAGE_KEYS.LOCAL_ACTIVE_USER)
+          : null;
       const found = users.find((u) => u.profile.id === activeId);
 
       if (found) {
-        setUser(found.profile);
-        await loadUserData(found.profile);
+        const enriched = {
+          ...found.profile,
+          username:
+            found.profile.username ||
+            makeDefaultUsername(found.profile.displayName, found.profile.id),
+        };
+        setUser(enriched);
+        await loadUserData(enriched);
       } else if (users.length === 0) {
         const guestProfile = createDefaultProfile(
           "local-guest-athlete",
@@ -332,10 +586,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAuthLoading(false);
     };
 
-    initAuth();
+    void initAuth();
   }, [loadUserData]);
 
-  // Persist active draft whenever it changes
   useEffect(() => {
     if (!user) return;
     if (activeDraft) {
@@ -356,25 +609,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       const supabase = getSupabaseBrowserClient();
-      if (supabase) {
-        await supabase
-          .from("profiles")
-          .upsert({
-            id: updated.id,
-            email: updated.email,
-            display_name: updated.displayName,
-            goal: updated.goal,
-            weekly_goal: updated.weeklyGoal,
-            streak_mode: updated.streakMode,
-            weight_unit: updated.weightUnit,
-            default_rest_seconds: updated.defaultRestSeconds,
-            auto_start_rest_timer: updated.autoStartRestTimer,
-            theme: updated.theme,
-            body_weight_kg: updated.bodyWeightKg ?? null,
-            height_cm: updated.heightCm ?? null,
-            age: updated.age ?? null,
-            updated_at: new Date().toISOString(),
-          });
+      if (supabase && !updated.id.startsWith("local-")) {
+        await supabase.from("profiles").upsert({
+          id: updated.id,
+          email: updated.email,
+          display_name: updated.displayName,
+          username: updated.username?.trim().toLowerCase() || null,
+          bio: updated.bio ?? "",
+          goal: updated.goal,
+          weekly_goal: updated.weeklyGoal,
+          streak_mode: updated.streakMode,
+          weight_unit: updated.weightUnit,
+          default_rest_seconds: updated.defaultRestSeconds,
+          auto_start_rest_timer: updated.autoStartRestTimer,
+          theme: updated.theme,
+          body_weight_kg: updated.bodyWeightKg ?? null,
+          height_cm: updated.heightCm ?? null,
+          age: updated.age ?? null,
+          updated_at: new Date().toISOString(),
+        });
       } else {
         const users = safeReadJSON<LocalStoredUser[]>(STORAGE_KEYS.LOCAL_USERS, []);
         const nextUsers = users.map((u) =>
@@ -417,12 +670,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const profile = createDefaultProfile(data.user.id, cleanEmail, displayName, theme);
           setUser(profile);
           await loadUserData(profile);
-          pushToast({ title: "Konto erstellt", description: `Willkommen, ${profile.displayName}!`, type: "success" });
+          pushToast({
+            title: "Konto erstellt",
+            description: `Willkommen, ${profile.displayName}!`,
+            type: "success",
+          });
         }
         return {};
       }
 
-      // Local auth fallback
       const users = safeReadJSON<LocalStoredUser[]>(STORAGE_KEYS.LOCAL_USERS, []);
       if (users.some((u) => u.profile.email.toLowerCase() === cleanEmail)) {
         return { error: "Ein Konto mit dieser E-Mail existiert bereits." };
@@ -434,7 +690,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       window.localStorage.setItem(STORAGE_KEYS.LOCAL_ACTIVE_USER, profile.id);
       setUser(profile);
       await loadUserData(profile);
-      pushToast({ title: "Konto erstellt", description: `Willkommen bei PulseCoach, ${profile.displayName}!`, type: "success" });
+      pushToast({
+        title: "Konto erstellt",
+        description: `Willkommen bei PulseCoach, ${profile.displayName}!`,
+        type: "success",
+      });
       return {};
     },
     [loadUserData, pushToast, theme]
@@ -461,6 +721,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 id: prof.id,
                 email: prof.email,
                 displayName: prof.display_name,
+                username: prof.username || makeDefaultUsername(prof.display_name, prof.id),
+                bio: prof.bio ?? "",
                 goal: prof.goal,
                 weeklyGoal: prof.weekly_goal,
                 streakMode: prof.streak_mode,
@@ -476,14 +738,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             : createDefaultProfile(data.user.id, cleanEmail, cleanEmail.split("@")[0], theme);
           setUser(profile);
           await loadUserData(profile);
-          pushToast({ title: "Erfolgreich angemeldet", description: `Schön dich zu sehen, ${profile.displayName}!`, type: "success" });
+          pushToast({
+            title: "Erfolgreich angemeldet",
+            description: `Schön dich zu sehen, ${profile.displayName}!`,
+            type: "success",
+          });
         }
         return {};
       }
 
       const users = safeReadJSON<LocalStoredUser[]>(STORAGE_KEYS.LOCAL_USERS, []);
       const match = users.find(
-        (u) => u.profile.email.toLowerCase() === cleanEmail && u.passwordHash === simpleHash(password)
+        (u) =>
+          u.profile.email.toLowerCase() === cleanEmail && u.passwordHash === simpleHash(password)
       );
       if (!match) {
         return { error: "E-Mail oder Passwort nicht korrekt." };
@@ -492,7 +759,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       window.localStorage.setItem(STORAGE_KEYS.LOCAL_ACTIVE_USER, match.profile.id);
       setUser(match.profile);
       await loadUserData(match.profile);
-      pushToast({ title: "Erfolgreich angemeldet", description: `Willkommen zurück, ${match.profile.displayName}!`, type: "success" });
+      pushToast({
+        title: "Erfolgreich angemeldet",
+        description: `Willkommen zurück, ${match.profile.displayName}!`,
+        type: "success",
+      });
       return {};
     },
     [loadUserData, pushToast, theme]
@@ -503,8 +774,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const supabase = getSupabaseBrowserClient();
       if (!supabase) {
         return {
-          error:
-            "OAuth benötigt konfigurierte Supabase-Zugangsdaten in .env.local (siehe README.md).",
+          error: "OAuth benötigt konfigurierte Supabase-Zugangsdaten in .env.local.",
         };
       }
       const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
@@ -530,6 +800,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setWorkouts([]);
     setCustomExercises([]);
     setCustomPlans([]);
+    setFriendships([]);
+    setFeedPosts([]);
     setActiveDraft(null);
     pushToast({ title: "Abgemeldet", description: "Bis zur nächsten Einheit!", type: "info" });
   }, [pushToast]);
@@ -547,7 +819,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (user) {
         safeWriteJSON(`${STORAGE_KEYS.CUSTOM_EXERCISES_PREFIX}${user.id}`, next);
         const supabase = getSupabaseBrowserClient();
-        if (supabase) {
+        if (supabase && !user.id.startsWith("local-")) {
           await supabase.from("custom_exercises").insert({
             id: newEx.id,
             user_id: user.id,
@@ -574,8 +846,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (user) {
         safeWriteJSON(`${STORAGE_KEYS.CUSTOM_EXERCISES_PREFIX}${user.id}`, next);
         const supabase = getSupabaseBrowserClient();
-        if (supabase) {
-          await supabase.from("custom_exercises").delete().eq("id", exerciseId).eq("user_id", user.id);
+        if (supabase && !user.id.startsWith("local-")) {
+          await supabase
+            .from("custom_exercises")
+            .delete()
+            .eq("id", exerciseId)
+            .eq("user_id", user.id);
         }
       }
       pushToast({ title: "Übung entfernt", type: "info" });
@@ -583,11 +859,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [customExercises, pushToast, user]
   );
 
+  const createWorkoutPost = useCallback(
+    async (
+      session: WorkoutSession,
+      caption = "",
+      visibility: "friends" | "public" = "friends"
+    ) => {
+      if (!user) return;
+      const prCount = session.exercises.reduce(
+        (acc, ex) => acc + ex.sets.filter((s) => s.isPR).length,
+        0
+      );
+      const summary = buildExercisesSummary(session, user.weightUnit);
+      const post: WorkoutPost = {
+        id: generateId("post"),
+        userId: user.id,
+        workoutId: session.id,
+        authorName: user.displayName,
+        authorUsername: user.username,
+        title: session.title,
+        caption: caption.trim() || session.notes || "",
+        durationSeconds: session.durationSeconds,
+        totalVolume: session.totalVolume,
+        totalSets: session.totalSets,
+        prCount,
+        exercisesSummary: summary,
+        visibility,
+        createdAt: new Date().toISOString(),
+        likesCount: 0,
+        likedByMe: false,
+        comments: [],
+      };
+
+      const next = [post, ...feedPosts];
+      setFeedPosts(next);
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && !user.id.startsWith("local-")) {
+        await supabase.from("workout_posts").insert({
+          id: post.id,
+          user_id: user.id,
+          workout_id: session.id,
+          author_name: post.authorName,
+          author_username: post.authorUsername ?? null,
+          title: post.title,
+          caption: post.caption,
+          duration_seconds: post.durationSeconds,
+          total_volume: post.totalVolume,
+          total_sets: post.totalSets,
+          pr_count: post.prCount,
+          exercises_summary: post.exercisesSummary,
+          visibility: post.visibility,
+        });
+      } else {
+        safeWriteJSON(`${STORAGE_KEYS.POSTS_PREFIX}${user.id}`, next);
+      }
+    },
+    [feedPosts, user]
+  );
+
   const saveWorkoutSession = useCallback(
-    async (input: Omit<WorkoutSession, "id" | "userId">): Promise<WorkoutSession> => {
+    async (
+      input: Omit<WorkoutSession, "id" | "userId">,
+      shareOptions?: { shareToFeed: boolean; caption?: string; visibility?: "friends" | "public" }
+    ): Promise<WorkoutSession> => {
       const userId = user?.id ?? "local-guest-athlete";
 
-      // Check for new weight PRs across exercises
       let prCount = 0;
       const enrichedExercises = input.exercises.map((ex) => {
         const prevBest = getPersonalBestWeight(workouts, ex.exerciseId);
@@ -616,7 +953,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       safeWriteJSON(`${STORAGE_KEYS.WORKOUTS_PREFIX}${userId}`, next);
 
       const supabase = getSupabaseBrowserClient();
-      if (supabase && user) {
+      if (supabase && user && !user.id.startsWith("local-")) {
         await supabase.from("workouts").insert({
           id: session.id,
           user_id: user.id,
@@ -632,15 +969,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
+      if (shareOptions?.shareToFeed && user) {
+        await createWorkoutPost(
+          session,
+          shareOptions.caption ?? session.notes ?? "",
+          shareOptions.visibility ?? "friends"
+        );
+      }
+
       if (prCount > 0) {
         pushToast({
           title: `Neuer Rekord! (${prCount} PR${prCount > 1 ? "s" : ""})`,
-          description: `${session.title} erfolgreich gespeichert.`,
+          description: shareOptions?.shareToFeed
+            ? `${session.title} gespeichert & im Feed geteilt.`
+            : `${session.title} erfolgreich gespeichert.`,
           type: "pr",
         });
       } else {
         pushToast({
-          title: "Workout gespeichert!",
+          title: shareOptions?.shareToFeed
+            ? "Workout gespeichert & geteilt!"
+            : "Workout gespeichert!",
           description: `${session.totalSets} Sätze · ${Math.round(session.totalVolume).toLocaleString("de-DE")} ${user?.weightUnit ?? "kg"} Volumen`,
           type: "success",
         });
@@ -648,7 +997,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       return session;
     },
-    [pushToast, user, workouts]
+    [createWorkoutPost, pushToast, user, workouts]
   );
 
   const deleteWorkoutSession = useCallback(
@@ -658,7 +1007,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (user) {
         safeWriteJSON(`${STORAGE_KEYS.WORKOUTS_PREFIX}${user.id}`, next);
         const supabase = getSupabaseBrowserClient();
-        if (supabase) {
+        if (supabase && !user.id.startsWith("local-")) {
           await supabase.from("workouts").delete().eq("id", sessionId).eq("user_id", user.id);
         }
       }
@@ -680,7 +1029,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (user) {
         safeWriteJSON(`${STORAGE_KEYS.PLANS_PREFIX}${user.id}`, next);
         const supabase = getSupabaseBrowserClient();
-        if (supabase) {
+        if (supabase && !user.id.startsWith("local-")) {
           await supabase.from("workout_plans").insert({
             id: plan.id,
             user_id: user.id,
@@ -705,7 +1054,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (user) {
         safeWriteJSON(`${STORAGE_KEYS.PLANS_PREFIX}${user.id}`, next);
         const supabase = getSupabaseBrowserClient();
-        if (supabase) {
+        if (supabase && !user.id.startsWith("local-")) {
           await supabase.from("workout_plans").delete().eq("id", planId).eq("user_id", user.id);
         }
       }
@@ -726,6 +1075,237 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       type: "success",
     });
   }, [pushToast, user, workouts]);
+
+  // ===================== SOCIAL ACTIONS =====================
+  const refreshSocial = useCallback(async () => {
+    if (!user) return;
+    await loadSocialForProfile(user);
+  }, [loadSocialForProfile, user]);
+
+  const searchUsers = useCallback(
+    async (query: string): Promise<FriendProfile[]> => {
+      const q = query.trim().replace(/^@/, "").toLowerCase();
+      if (!q) return [];
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && user && !user.id.startsWith("local-")) {
+        const { data } = await supabase
+          .from("profiles")
+          .select("id, display_name, username, goal, bio")
+          .neq("id", user.id)
+          .or(`display_name.ilike.%${q}%,username.ilike.%${q}%`)
+          .limit(15);
+
+        return (data ?? []).map((p) => ({
+          id: p.id,
+          displayName: p.display_name,
+          username: p.username || makeDefaultUsername(p.display_name, p.id),
+          goal: p.goal,
+          bio: p.bio ?? "",
+        }));
+      }
+
+      // Local fallback search across demo athletes + local users
+      const localUsers = safeReadJSON<LocalStoredUser[]>(STORAGE_KEYS.LOCAL_USERS, [])
+        .filter((u) => u.profile.id !== user?.id)
+        .map((u) => ({
+          id: u.profile.id,
+          displayName: u.profile.displayName,
+          username: u.profile.username || makeDefaultUsername(u.profile.displayName, u.profile.id),
+          goal: u.profile.goal,
+          bio: u.profile.bio ?? "",
+        }));
+
+      const pool = [...localUsers, ...DEMO_ATHLETES];
+      return pool.filter(
+        (p) =>
+          p.displayName.toLowerCase().includes(q) || p.username.toLowerCase().includes(q)
+      );
+    },
+    [user]
+  );
+
+  const sendFriendRequest = useCallback(
+    async (target: FriendProfile) => {
+      if (!user) return;
+      if (friendships.some((f) => f.otherUser.id === target.id)) {
+        pushToast({ title: "Bereits verbunden oder angefragt", type: "info" });
+        return;
+      }
+
+      const newFs: Friendship = {
+        id: generateId("fs"),
+        requesterId: user.id,
+        addresseeId: target.id,
+        status: "pending",
+        createdAt: new Date().toISOString(),
+        otherUser: target,
+      };
+
+      const next = [newFs, ...friendships];
+      setFriendships(next);
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && !user.id.startsWith("local-")) {
+        const { error } = await supabase.from("friendships").insert({
+          id: newFs.id,
+          requester_id: user.id,
+          addressee_id: target.id,
+          status: "pending",
+        });
+        if (error) {
+          setFriendships(friendships);
+          pushToast({ title: "Anfrage fehlgeschlagen", description: error.message, type: "warning" });
+          return;
+        }
+      } else {
+        safeWriteJSON(`${STORAGE_KEYS.FRIENDS_PREFIX}${user.id}`, next);
+      }
+
+      pushToast({
+        title: "Freundschaftsanfrage gesendet",
+        description: `An @${target.username}`,
+        type: "success",
+      });
+    },
+    [friendships, pushToast, user]
+  );
+
+  const respondFriendRequest = useCallback(
+    async (friendshipId: string, accept: boolean) => {
+      if (!user) return;
+      const nextStatus = accept ? "accepted" : "declined";
+      const next = accept
+        ? friendships.map((f) => (f.id === friendshipId ? { ...f, status: "accepted" as const } : f))
+        : friendships.filter((f) => f.id !== friendshipId);
+
+      setFriendships(next);
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && !user.id.startsWith("local-")) {
+        if (accept) {
+          await supabase
+            .from("friendships")
+            .update({ status: nextStatus })
+            .eq("id", friendshipId);
+          await loadSocialForProfile(user);
+        } else {
+          await supabase.from("friendships").delete().eq("id", friendshipId);
+        }
+      } else {
+        safeWriteJSON(`${STORAGE_KEYS.FRIENDS_PREFIX}${user.id}`, next);
+      }
+
+      pushToast({
+        title: accept ? "Freundschaft angenommen!" : "Anfrage abgelehnt",
+        type: accept ? "success" : "info",
+      });
+    },
+    [friendships, loadSocialForProfile, pushToast, user]
+  );
+
+  const removeFriend = useCallback(
+    async (friendshipId: string) => {
+      if (!user) return;
+      const next = friendships.filter((f) => f.id !== friendshipId);
+      setFriendships(next);
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && !user.id.startsWith("local-")) {
+        await supabase.from("friendships").delete().eq("id", friendshipId);
+      } else {
+        safeWriteJSON(`${STORAGE_KEYS.FRIENDS_PREFIX}${user.id}`, next);
+      }
+      pushToast({ title: "Freund entfernt", type: "info" });
+    },
+    [friendships, pushToast, user]
+  );
+
+  const toggleLikePost = useCallback(
+    async (postId: string) => {
+      if (!user) return;
+      const target = feedPosts.find((p) => p.id === postId);
+      if (!target) return;
+
+      const willLike = !target.likedByMe;
+      const next = feedPosts.map((p) =>
+        p.id === postId
+          ? {
+              ...p,
+              likedByMe: willLike,
+              likesCount: Math.max(0, p.likesCount + (willLike ? 1 : -1)),
+            }
+          : p
+      );
+      setFeedPosts(next);
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && !user.id.startsWith("local-")) {
+        if (willLike) {
+          await supabase.from("post_likes").insert({ post_id: postId, user_id: user.id });
+        } else {
+          await supabase
+            .from("post_likes")
+            .delete()
+            .eq("post_id", postId)
+            .eq("user_id", user.id);
+        }
+      } else {
+        safeWriteJSON(`${STORAGE_KEYS.POSTS_PREFIX}${user.id}`, next);
+      }
+    },
+    [feedPosts, user]
+  );
+
+  const addPostComment = useCallback(
+    async (postId: string, content: string) => {
+      if (!user || !content.trim()) return;
+      const comment: PostComment = {
+        id: generateId("comment"),
+        postId,
+        userId: user.id,
+        authorName: user.displayName,
+        content: content.trim(),
+        createdAt: new Date().toISOString(),
+      };
+
+      const next = feedPosts.map((p) =>
+        p.id === postId ? { ...p, comments: [...p.comments, comment] } : p
+      );
+      setFeedPosts(next);
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && !user.id.startsWith("local-")) {
+        await supabase.from("post_comments").insert({
+          id: comment.id,
+          post_id: postId,
+          user_id: user.id,
+          author_name: comment.authorName,
+          content: comment.content,
+        });
+      } else {
+        safeWriteJSON(`${STORAGE_KEYS.POSTS_PREFIX}${user.id}`, next);
+      }
+    },
+    [feedPosts, user]
+  );
+
+  const deleteWorkoutPost = useCallback(
+    async (postId: string) => {
+      if (!user) return;
+      const next = feedPosts.filter((p) => p.id !== postId);
+      setFeedPosts(next);
+
+      const supabase = getSupabaseBrowserClient();
+      if (supabase && !user.id.startsWith("local-")) {
+        await supabase.from("workout_posts").delete().eq("id", postId).eq("user_id", user.id);
+      } else {
+        safeWriteJSON(`${STORAGE_KEYS.POSTS_PREFIX}${user.id}`, next);
+      }
+      pushToast({ title: "Beitrag gelöscht", type: "info" });
+    },
+    [feedPosts, pushToast, user]
+  );
 
   const exercises = useMemo(
     () => [...customExercises, ...DEFAULT_EXERCISES],
@@ -775,6 +1355,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addWorkoutPlan,
     deleteWorkoutPlan,
     loadDemoData,
+    friendships,
+    feedPosts,
+    socialLoading,
+    refreshSocial,
+    searchUsers,
+    sendFriendRequest,
+    respondFriendRequest,
+    removeFriend,
+    createWorkoutPost,
+    toggleLikePost,
+    addPostComment,
+    deleteWorkoutPost,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

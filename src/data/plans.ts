@@ -12,7 +12,7 @@ export const DEFAULT_WORKOUT_PLANS: WorkoutPlan[] = [
       "seated-db-shoulder-press",
       "lateral-raise-db",
       "cable-fly-mid",
-      "tricep-pushdown-cable",
+      "tricep-pushdown-rope",
     ],
     estimatedMinutes: 55,
     isDefault: true,
@@ -25,7 +25,7 @@ export const DEFAULT_WORKOUT_PLANS: WorkoutPlan[] = [
     exerciseIds: [
       "pullups-wide",
       "barbell-row",
-      "seated-cable-row",
+      "seated-cable-row-close",
       "cable-face-pull",
       "barbell-bicep-curl",
       "hammer-curls-db",
@@ -42,7 +42,7 @@ export const DEFAULT_WORKOUT_PLANS: WorkoutPlan[] = [
       "barbell-back-squat",
       "romanian-deadlift",
       "bulgarian-split-squat",
-      "leg-curl-machine",
+      "leg-curl-seated",
       "standing-calf-raise",
       "hanging-leg-raise",
     ],
@@ -146,7 +146,7 @@ export function createDemoWorkouts(userId: string): WorkoutSession[] {
         },
         {
           id: "de-5",
-          exerciseId: "lat-pulldown",
+          exerciseId: "lat-pulldown-wide",
           exerciseName: "Latzug zur Brust",
           muscleGroup: "ruecken",
           sets: [

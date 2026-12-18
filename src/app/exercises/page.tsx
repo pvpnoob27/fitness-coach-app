@@ -19,6 +19,7 @@ export default function ExercisesPage() {
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | "alle">("alle");
   const [selectedEquipment, setSelectedEquipment] = useState<EquipmentType | "alle">("alle");
   const [onlyCustom, setOnlyCustom] = useState(false);
+  const [showEquipmentFilter, setShowEquipmentFilter] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedExercise, setSelectedExercise] = useState<Exercise | null>(null);
 
@@ -96,6 +97,19 @@ export default function ExercisesPage() {
 
           <button
             type="button"
+            onClick={() => setShowEquipmentFilter((prev) => !prev)}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-semibold transition ${
+              showEquipmentFilter || selectedEquipment !== "alle"
+                ? "border-accent bg-accent-soft text-accent"
+                : "border-border bg-surface-elevated text-text-secondary hover:text-text-primary"
+            }`}
+          >
+            <Filter className="h-3.5 w-3.5" />
+            {selectedEquipment === "alle" ? "Equipment" : EQUIPMENT_LABELS[selectedEquipment]}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setOnlyCustom((prev) => !prev)}
             className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-4 py-2.5 text-xs font-semibold transition ${
               onlyCustom
@@ -103,7 +117,7 @@ export default function ExercisesPage() {
                 : "border-border bg-surface-elevated text-text-secondary hover:text-text-primary"
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5" /> Nur eigene
+            <Sparkles className="h-3.5 w-3.5" /> Eigene
           </button>
         </div>
 
@@ -141,39 +155,41 @@ export default function ExercisesPage() {
           </div>
         </div>
 
-        {/* Equipment Pills */}
-        <div>
-          <div className="mb-2 text-[11px] font-bold tracking-wider text-text-muted uppercase">
-            Equipment
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedEquipment("alle")}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                selectedEquipment === "alle"
-                  ? "bg-accent-secondary text-bg font-semibold"
-                  : "border border-border bg-surface-elevated text-text-secondary hover:text-text-primary"
-              }`}
-            >
-              Alle Geräte
-            </button>
-            {EQUIPMENT_TYPES.map((eq) => (
+        {/* Equipment Pills (collapsible for cleaner layout) */}
+        {showEquipmentFilter && (
+          <div className="border-t border-border/60 pt-3">
+            <div className="mb-2 text-[11px] font-bold tracking-wider text-text-muted uppercase">
+              Equipment
+            </div>
+            <div className="flex flex-wrap gap-1.5">
               <button
-                key={eq}
                 type="button"
-                onClick={() => setSelectedEquipment(eq)}
+                onClick={() => setSelectedEquipment("alle")}
                 className={`rounded-full px-3 py-1 text-xs font-medium transition ${
-                  selectedEquipment === eq
+                  selectedEquipment === "alle"
                     ? "bg-accent-secondary text-bg font-semibold"
                     : "border border-border bg-surface-elevated text-text-secondary hover:text-text-primary"
                 }`}
               >
-                {EQUIPMENT_LABELS[eq]}
+                Alle Geräte
               </button>
-            ))}
+              {EQUIPMENT_TYPES.map((eq) => (
+                <button
+                  key={eq}
+                  type="button"
+                  onClick={() => setSelectedEquipment(eq)}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                    selectedEquipment === eq
+                      ? "bg-accent-secondary text-bg font-semibold"
+                      : "border border-border bg-surface-elevated text-text-secondary hover:text-text-primary"
+                  }`}
+                >
+                  {EQUIPMENT_LABELS[eq]}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="flex items-center justify-between pt-1 text-xs text-text-muted">
           <span>

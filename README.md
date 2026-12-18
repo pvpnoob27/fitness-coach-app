@@ -30,13 +30,15 @@
 - **Freunde hinzufügen:** Suche andere Nutzer über Namen oder `@benutzername` und sende/bestätige Freundschaftsanfragen.
 - **Workout-Beiträge & Fotos:** Teile abgeschlossene oder vergangene Workouts direkt im Feed, hänge optional ein **Workout-Foto** an (wird vor dem Upload automatisch auf max. 1080 px / ~150 KB komprimiert und im Supabase Storage gespeichert), gib Kudos und schreibe Kommentare.
 
-### 5. CSV-Import & Backup-Export
+### 5. Strava Auto-Post, CSV-Import & Backup-Export
+- **Strava Auto-Post:** Verknüpfe deinen Strava-Account unter **Einstellungen → Daten & Import** („Mit Strava verbinden“). Abgeschlossene Workouts werden auf Wunsch automatisch mit Titel, Sportart (`WeightTraining`, `Run`, `Swim`, `Ride`, …), Dauer, Übungen, Volumen & Cardio-Distanz auf Strava gepostet — oder per 1-Klick aus dem Verlauf nachgepostet (sichere OAuth- & Token-Verwaltung über Supabase Edge Functions).
 - **Daten aus anderen Fitness-Apps importieren:** Unter **Einstellungen → Daten & Import** kannst du bestehende Trainings-Exporte (`.csv`, z. B. Liftoff, Strong, Hevy) inklusive automatischer `lbs → kg`-Erkennung, Übungs-Mapping, Notizen, Cardio-Werten und Duplikatschutz importieren.
 - **CSV-Backup-Export:** Exportiere deine komplette Trainingshistorie jederzeit wieder als CSV-Datei (kompatibel mit Excel, Apple Numbers & Re-Import).
 
-### 6. Studio Light & Dark Mode (+ 4 Themes) & Einstellungen
+### 6. Studio Light & Dark Mode, Feedback & Admin-Dashboard
 - **Modernes Studio-Design:** Sofortiges Umschalten zwischen **Studio Light** und **Studio Dark** per 1-Klick-Button oben rechts im Header, plus zwei weitere Themes (**Cyber Synth**, **Forest Focus**) unter **Einstellungen → Design & Themes**.
-- **Übersichtlicher Einstellungs-Hub:** Design, Training & Streak, Körperdaten, Daten & Import, Konto & Profil (inkl. Profilbild-Upload) — sowie ein **serverseitig abgesichertes Admin-Dashboard** exklusiv für Admin-Accounts.
+- **Nutzer-Feedback:** Über den Button **„Feedback geben“** in den Einstellungen können Nutzer jederzeit Ideen, Bugs oder Lob (inkl. optionaler 1–5-Sterne-Bewertung) absenden — per Row Level Security nur für Admins lesbar.
+- **Admin-Dashboard:** Serverseitig abgesicherter **Admin**-Tab in den Einstellungen (exklusiv für Admin-Accounts) mit Plattform-Statistiken, Nutzerverwaltung (Entfernen, Rollen, Streak-Schutz, Workout-Reset), Feed-Moderation und Feedback-Postfach.
 
 ---
 
@@ -95,9 +97,10 @@ PulseCoach lässt sich direkt aus dem Browser wie eine native App auf dem Homesc
    NEXT_PUBLIC_SUPABASE_ANON_KEY=<dein-publishable-oder-anon-key>
    ```
 
-3. **Datenbank-Schema in Supabase einspielen:**
+3. **Datenbank-Schema & Edge Functions in Supabase einspielen:**
    - Führe [`supabase/schema.sql`](./supabase/schema.sql) im Supabase SQL-Editor aus (legt Tabellen, Indizes, Trigger & Row Level Security an).
-   - Für den Foto-Upload wird zusätzlich der öffentliche Storage-Bucket `workout-photos` (max. 1 MB, Bild-MIME-Typen) mit eigenen Ordner-Policies verwendet.
+   - Für den Foto-Upload wird der öffentliche Storage-Bucket `workout-photos` (max. 1 MB, Bild-MIME-Typen) mit eigenen Ordner-Policies verwendet.
+   - Für **Strava Auto-Post** werden die Edge Functions `strava-connect` & `strava-publish` sowie die beiden Edge-Function-Secrets `STRAVA_CLIENT_ID` und `STRAVA_CLIENT_SECRET` im Supabase-Dashboard benötigt (Callback-Domain bei Strava: `pvpnoob27.github.io`).
 
 4. **Dev-Server starten:**
    ```bash

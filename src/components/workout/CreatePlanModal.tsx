@@ -102,11 +102,6 @@ export function CreatePlanModal({
             <h2 className="text-lg font-bold text-text-primary">
               {isEditing ? "Trainingsplan bearbeiten" : "Neuen Trainingsplan erstellen"}
             </h2>
-            {initialPlan?.isDefault && (
-              <p className="text-[11px] text-text-muted">
-                Änderungen an einem Starter-Plan werden als dein eigener Plan gespeichert.
-              </p>
-            )}
           </div>
           <button
             type="button"

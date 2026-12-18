@@ -31,6 +31,7 @@ const STORAGE_KEYS = {
   WORKOUTS_PREFIX: "pulsecoach_workouts_",
   CUSTOM_EXERCISES_PREFIX: "pulsecoach_custom_exercises_",
   PLANS_PREFIX: "pulsecoach_plans_",
+  HIDDEN_PLANS_PREFIX: "pulsecoach_hidden_plans_",
   DRAFT_PREFIX: "pulsecoach_draft_",
   FRIENDS_PREFIX: "pulsecoach_friends_",
   POSTS_PREFIX: "pulsecoach_posts_",
@@ -75,6 +76,8 @@ interface AppContextValue {
     patch: Omit<WorkoutPlan, "id" | "userId" | "isDefault">
   ) => Promise<void>;
   deleteWorkoutPlan: (planId: string) => Promise<void>;
+  restoreDefaultPlans: () => void;
+  hasHiddenDefaultPlans: boolean;
   loadDemoData: () => void;
   // Social / Friends & Feed
   friendships: Friendship[];
@@ -192,6 +195,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [customExercises, setCustomExercises] = useState<Exercise[]>([]);
   const [workouts, setWorkouts] = useState<WorkoutSession[]>([]);
   const [customPlans, setCustomPlans] = useState<WorkoutPlan[]>([]);
+  const [hiddenDefaultPlanIds, setHiddenDefaultPlanIds] = useState<string[]>([]);
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -410,6 +414,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         `${STORAGE_KEYS.PLANS_PREFIX}${profile.id}`,
         []
       );
+      const localHiddenPlans = safeReadJSON<string[]>(
+        `${STORAGE_KEYS.HIDDEN_PLANS_PREFIX}${profile.id}`,
+        []
+      );
       const localDraft = safeReadJSON<ActiveWorkoutDraft | null>(
         `${STORAGE_KEYS.DRAFT_PREFIX}${profile.id}`,
         null
@@ -418,6 +426,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setWorkouts(localWorkouts);
       setCustomExercises(localCustomEx);
       setCustomPlans(localPlans);
+      setHiddenDefaultPlanIds(localHiddenPlans);
       setActiveDraft(localDraft);
 
       if (isValidTheme(profile.theme)) {
@@ -1075,6 +1084,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         : customPlans.map((p) => (p.id === planId ? updatedPlan : p));
 
       setCustomPlans(next);
+      if (isOverridingDefault) {
+        const nextHidden = Array.from(new Set([...hiddenDefaultPlanIds, planId]));
+        setHiddenDefaultPlanIds(nextHidden);
+        if (user) {
+          safeWriteJSON(`${STORAGE_KEYS.HIDDEN_PLANS_PREFIX}${user.id}`, nextHidden);
+        }
+      }
       if (user) {
         safeWriteJSON(`${STORAGE_KEYS.PLANS_PREFIX}${user.id}`, next);
         const supabase = getSupabaseBrowserClient();
@@ -1105,16 +1121,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       }
       pushToast({
-        title: isOverridingDefault ? "Plan als eigene Kopie gespeichert" : "Trainingsplan aktualisiert",
+        title: "Trainingsplan aktualisiert",
         description: updatedPlan.name,
         type: "success",
       });
     },
-    [customPlans, pushToast, user]
+    [customPlans, hiddenDefaultPlanIds, pushToast, user]
   );
 
   const deleteWorkoutPlan = useCallback(
     async (planId: string) => {
+      const isDefaultPlan = DEFAULT_WORKOUT_PLANS.some((p) => p.id === planId);
+      if (isDefaultPlan) {
+        const nextHidden = Array.from(new Set([...hiddenDefaultPlanIds, planId]));
+        setHiddenDefaultPlanIds(nextHidden);
+        if (user) {
+          safeWriteJSON(`${STORAGE_KEYS.HIDDEN_PLANS_PREFIX}${user.id}`, nextHidden);
+        }
+        pushToast({ title: "Trainingsplan gelöscht", type: "info" });
+        return;
+      }
+
       const next = customPlans.filter((p) => p.id !== planId);
       setCustomPlans(next);
       if (user) {
@@ -1126,8 +1153,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       pushToast({ title: "Trainingsplan gelöscht", type: "info" });
     },
-    [customPlans, pushToast, user]
+    [customPlans, hiddenDefaultPlanIds, pushToast, user]
   );
+
+  const restoreDefaultPlans = useCallback(() => {
+    setHiddenDefaultPlanIds([]);
+    if (user) {
+      safeWriteJSON(`${STORAGE_KEYS.HIDDEN_PLANS_PREFIX}${user.id}`, []);
+    }
+    pushToast({ title: "Starter-Pläne wiederhergestellt", type: "success" });
+  }, [pushToast, user]);
 
   const loadDemoData = useCallback(() => {
     const userId = user?.id ?? "local-guest-athlete";
@@ -1380,8 +1415,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const plans = useMemo(
-    () => [...customPlans, ...DEFAULT_WORKOUT_PLANS],
-    [customPlans]
+    () => [
+      ...customPlans,
+      ...DEFAULT_WORKOUT_PLANS.filter((p) => !hiddenDefaultPlanIds.includes(p.id)),
+    ],
+    [customPlans, hiddenDefaultPlanIds]
   );
 
   const streakStats = useMemo(
@@ -1422,6 +1460,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addWorkoutPlan,
     updateWorkoutPlan,
     deleteWorkoutPlan,
+    restoreDefaultPlans,
+    hasHiddenDefaultPlans: hiddenDefaultPlanIds.length > 0,
     loadDemoData,
     friendships,
     feedPosts,

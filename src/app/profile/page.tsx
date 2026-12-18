@@ -2,9 +2,10 @@
 
 import React, { useRef } from "react";
 import Link from "next/link";
-import { Award, Camera, Flame, LogIn, Settings, Target, TrendingUp, Users } from "lucide-react";
+import { Award, Camera, LogIn, Settings, Target, TrendingUp, Users } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { StreakBadgeSvg, getStreakStage } from "@/components/dashboard/StreakBadgeSvg";
 import { compressImageToAvatarDataUrl } from "@/lib/avatar";
 import { GOAL_LABELS, formatShortDate, formatVolume } from "@/lib/format";
 
@@ -96,7 +97,8 @@ export default function ProfilePage() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="rounded-2xl border border-border bg-surface p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-text-muted">
-            <Flame className="h-4 w-4 text-accent" /> Streak
+            <StreakBadgeSvg streak={streakStats.currentStreak} className="h-5 w-5 text-text-primary" />
+            <span>{getStreakStage(streakStats.currentStreak).title}</span>
           </div>
           <p className="mt-2 text-2xl font-bold text-text-primary">
             {streakStats.currentStreak}{" "}

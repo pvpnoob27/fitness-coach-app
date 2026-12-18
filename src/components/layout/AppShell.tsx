@@ -7,7 +7,6 @@ import {
   BookOpen,
   CalendarDays,
   Dumbbell,
-  Flame,
   LayoutDashboard,
   LogIn,
   Moon,
@@ -19,6 +18,7 @@ import {
 import { useApp } from "@/context/AppProvider";
 import { ToastContainer } from "@/components/layout/ToastContainer";
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { StreakBadgeSvg, getStreakStage } from "@/components/dashboard/StreakBadgeSvg";
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
@@ -149,11 +149,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
 
           <div className="flex items-center justify-between rounded-2xl bg-surface-elevated px-3.5 py-2.5">
-            <div className="flex items-center gap-2">
-              <span className="bg-brand-gradient flex h-6 w-6 items-center justify-center rounded-full text-[#14181f]">
-                <Flame className="h-3.5 w-3.5" />
-              </span>
-              <span className="text-xs font-semibold text-text-secondary">Streak</span>
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-surface text-text-primary shadow-xs">
+                <StreakBadgeSvg streak={streakStats.currentStreak} className="h-6 w-6" />
+              </div>
+              <div className="leading-tight">
+                <span className="block text-xs font-semibold text-text-primary">Streak</span>
+                <span className="block max-w-[96px] truncate text-[10px] text-text-muted">
+                  {getStreakStage(streakStats.currentStreak).title}
+                </span>
+              </div>
             </div>
             <span className="text-sm font-extrabold text-text-primary">
               {streakStats.currentStreak}{" "}

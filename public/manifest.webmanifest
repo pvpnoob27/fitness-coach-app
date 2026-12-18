@@ -4,8 +4,8 @@
   "description": "Dein moderner Fitness-Coach mit 90+ Übungen, Live-Workout-Logger, Rest-Timer, Streaks und Freunde-Feed.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#090b0f",
-  "theme_color": "#090b0f",
+  "background_color": "#f8f9fa",
+  "theme_color": "#f1f3f4",
   "icons": [
     {
       "src": "./icon-192.png",

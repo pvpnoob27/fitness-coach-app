@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "PulseCoach",
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
   },
   icons: {
     icon: [
@@ -29,7 +29,10 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#090b0f",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f1f3f4" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c0f14" },
+  ],
 };
 
 const themeInitScript = `
@@ -39,7 +42,7 @@ const themeInitScript = `
     if (t === 'dark-carbon' || t === 'clean-light' || t === 'cyber-synth' || t === 'forest-focus') {
       document.documentElement.setAttribute('data-theme', t);
     } else {
-      document.documentElement.setAttribute('data-theme', 'dark-carbon');
+      document.documentElement.setAttribute('data-theme', 'clean-light');
     }
   } catch (e) {}
 })();
@@ -51,8 +54,14 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="de" data-theme="dark-carbon" suppressHydrationWarning>
+    <html lang="de" data-theme="clean-light" suppressHydrationWarning>
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+          rel="stylesheet"
+        />
         <link rel="apple-touch-icon" sizes="180x180" href={`${basePath}/apple-touch-icon.png`} />
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>

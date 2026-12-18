@@ -206,43 +206,6 @@ export default function SettingsPage() {
                 </p>
               </div>
 
-              {/* Profile Picture Upload */}
-              <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-border bg-surface-elevated/60 p-4">
-                <UserAvatar name={displayName || user.displayName} avatarUrl={avatarUrl} size="lg" />
-                <div className="space-y-2">
-                  <p className="text-sm font-bold text-text-primary">Profilbild</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      onChange={handleAvatarUpload}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-xs font-bold text-accent-foreground hover:bg-accent-strong"
-                    >
-                      <Camera className="h-3.5 w-3.5" /> Bild wählen
-                    </button>
-                    {avatarUrl && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          setAvatarUrl(null);
-                          await updateProfile({ avatarUrl: null });
-                          pushToast({ title: "Profilbild entfernt", type: "info" });
-                        }}
-                        className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-text-secondary hover:text-danger"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Entfernen
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-text-secondary">

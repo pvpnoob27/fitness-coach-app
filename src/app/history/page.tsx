@@ -10,8 +10,10 @@ import {
   Dumbbell,
   Play,
   Sparkles,
+  StickyNote,
   Trash2,
   Trophy,
+  Upload,
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
 import {
@@ -87,12 +89,20 @@ export default function HistoryPage() {
             Alle abgeschlossenen Workouts, Trainingsvolumen und persönliche Rekorde im Überblick.
           </p>
         </div>
-        <Link
-          href="/workout"
-          className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-foreground transition hover:bg-accent-strong"
-        >
-          <Play className="h-4 w-4" /> Neues Workout
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/settings?tab=data"
+            className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:border-accent"
+          >
+            <Upload className="h-4 w-4 text-accent" /> CSV importieren
+          </Link>
+          <Link
+            href="/workout"
+            className="inline-flex items-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-sm font-bold text-accent-foreground transition hover:bg-accent-strong"
+          >
+            <Play className="h-4 w-4" /> Neues Workout
+          </Link>
+        </div>
       </div>
 
       {/* Calendar Card */}
@@ -285,6 +295,12 @@ export default function HistoryPage() {
                           {MUSCLE_GROUP_LABELS[ex.muscleGroup]}
                         </span>
                       </div>
+                      {ex.notes && (
+                        <p className="mt-1.5 flex items-start gap-1.5 text-[11px] text-text-secondary">
+                          <StickyNote className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
+                          <span>{ex.notes}</span>
+                        </p>
+                      )}
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {ex.sets.map((s, i) => {
                           const typeTag =
@@ -297,6 +313,20 @@ export default function HistoryPage() {
                                   : s.setType === "failure"
                                     ? "F"
                                     : `${i + 1}.`;
+                          const hasDistance = Boolean(s.distance && s.distance > 0);
+                          const hasDuration = Boolean(s.durationSeconds && s.durationSeconds > 0);
+                          const hasStrength = s.weight > 0 || s.reps > 0;
+                          const parts: string[] = [];
+                          if (hasStrength) {
+                            parts.push(s.weight > 0 ? `${s.weight}${unit} × ${s.reps}` : `${s.reps} Wdh.`);
+                          }
+                          if (hasDistance) {
+                            parts.push(`${s.distance} km`);
+                          }
+                          if (hasDuration) {
+                            parts.push(formatDuration(s.durationSeconds!));
+                          }
+                          const label = parts.length > 0 ? parts.join(" · ") : "0";
                           return (
                             <span
                               key={s.id}
@@ -314,8 +344,7 @@ export default function HistoryPage() {
                                           : "bg-surface text-text-secondary"
                               }`}
                             >
-                              {typeTag} {s.weight > 0 ? `${s.weight}${unit} × ` : ""}
-                              {s.reps}
+                              {typeTag} {label}
                               {s.rpe ? ` (RPE ${s.rpe})` : ""}
                             </span>
                           );

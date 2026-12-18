@@ -124,6 +124,8 @@ export interface WorkoutSet {
   reps: number;
   rpe?: number | null; // 6 - 10
   setType?: SetType;
+  distance?: number | null; // km (for cardio/carries)
+  durationSeconds?: number | null; // seconds (for timed/cardio sets)
   completed: boolean;
   isPR?: boolean;
 }

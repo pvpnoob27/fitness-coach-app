@@ -69,6 +69,10 @@ interface AppContextValue {
     session: Omit<WorkoutSession, "id" | "userId">,
     shareOptions?: { shareToFeed: boolean; caption?: string; visibility?: "friends" | "public" }
   ) => Promise<WorkoutSession>;
+  importWorkoutSessions: (
+    sessions: Omit<WorkoutSession, "id" | "userId">[],
+    newCustomExercises?: Omit<Exercise, "id" | "isCustom" | "userId">[]
+  ) => Promise<{ importedWorkouts: number; importedExercises: number }>;
   deleteWorkoutSession: (sessionId: string) => Promise<void>;
   addWorkoutPlan: (plan: Omit<WorkoutPlan, "id" | "userId" | "isDefault">) => Promise<WorkoutPlan>;
   updateWorkoutPlan: (
@@ -1036,6 +1040,120 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [pushToast, user, workouts]
   );
 
+  const importWorkoutSessions = useCallback(
+    async (
+      sessionsInput: Omit<WorkoutSession, "id" | "userId">[],
+      newCustomExercisesInput: Omit<Exercise, "id" | "isCustom" | "userId">[] = []
+    ): Promise<{ importedWorkouts: number; importedExercises: number }> => {
+      const userId = user?.id ?? "local-guest-athlete";
+
+      // 1. Create any new custom exercises (avoid duplicates by normalized name)
+      const existingNames = new Set(
+        [...customExercises, ...DEFAULT_EXERCISES].map((e) =>
+          e.name.trim().toLowerCase().replace(/\s+/g, " ")
+        )
+      );
+      const createdExercises: Exercise[] = [];
+      const createdIdByNormName = new Map<string, string>();
+
+      for (const ex of newCustomExercisesInput) {
+        const norm = ex.name.trim().toLowerCase().replace(/\s+/g, " ");
+        if (existingNames.has(norm)) continue;
+        existingNames.add(norm);
+        const created: Exercise = {
+          ...ex,
+          id: generateId("ex"),
+          isCustom: true,
+          userId: user?.id,
+        };
+        createdExercises.push(created);
+        createdIdByNormName.set(norm, created.id);
+      }
+
+      if (createdExercises.length > 0) {
+        const nextCustom = [...createdExercises, ...customExercises];
+        setCustomExercises(nextCustom);
+        safeWriteJSON(`${STORAGE_KEYS.CUSTOM_EXERCISES_PREFIX}${userId}`, nextCustom);
+      }
+
+      // 2. Build WorkoutSession records & remap newly created custom exercise IDs
+      const createdSessions: WorkoutSession[] = sessionsInput.map((s) => ({
+        ...s,
+        id: generateId("workout"),
+        userId,
+        exercises: s.exercises.map((ex) => {
+          const norm = ex.exerciseName.trim().toLowerCase().replace(/\s+/g, " ");
+          const mappedId = createdIdByNormName.get(norm);
+          return mappedId ? { ...ex, exerciseId: mappedId } : ex;
+        }),
+      }));
+
+      if (createdSessions.length > 0) {
+        const merged = [...createdSessions, ...workouts].sort(
+          (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
+        );
+        setWorkouts(merged);
+        safeWriteJSON(`${STORAGE_KEYS.WORKOUTS_PREFIX}${userId}`, merged);
+      }
+
+      // 3. Batch-sync to Supabase in chunks of 50
+      const supabase = getSupabaseBrowserClient();
+      let syncWarning = false;
+      if (supabase && user && !user.id.startsWith("local-")) {
+        const CHUNK_SIZE = 50;
+
+        for (let i = 0; i < createdExercises.length; i += CHUNK_SIZE) {
+          const chunk = createdExercises.slice(i, i + CHUNK_SIZE).map((ex) => ({
+            id: ex.id,
+            user_id: user.id,
+            name: ex.name,
+            muscle_group: ex.muscleGroup,
+            secondary_muscles: ex.secondaryMuscles,
+            equipment: ex.equipment,
+            difficulty: ex.difficulty,
+            instructions: ex.instructions,
+            tips: ex.tips,
+          }));
+          const { error } = await supabase.from("custom_exercises").insert(chunk);
+          if (error) syncWarning = true;
+        }
+
+        for (let i = 0; i < createdSessions.length; i += CHUNK_SIZE) {
+          const chunk = createdSessions.slice(i, i + CHUNK_SIZE).map((session) => ({
+            id: session.id,
+            user_id: user.id,
+            title: session.title,
+            plan_id: session.planId ?? null,
+            started_at: session.startedAt,
+            completed_at: session.completedAt,
+            duration_seconds: session.durationSeconds,
+            notes: session.notes ?? null,
+            exercises: session.exercises,
+            total_volume: session.totalVolume,
+            total_sets: session.totalSets,
+          }));
+          const { error } = await supabase.from("workouts").insert(chunk);
+          if (error) syncWarning = true;
+        }
+      }
+
+      const totalSets = createdSessions.reduce((acc, s) => acc + s.totalSets, 0);
+      pushToast({
+        title: `${createdSessions.length} Workouts importiert!`,
+        description: syncWarning
+          ? `${totalSets} Sätze lokal gespeichert (Cloud-Sync teilweise verzögert).`
+          : `${totalSets} Sätze${createdExercises.length > 0 ? ` · ${createdExercises.length} neue Übungen` : ""} übernommen.`,
+        type: syncWarning ? "warning" : "success",
+      });
+
+      return {
+        importedWorkouts: createdSessions.length,
+        importedExercises: createdExercises.length,
+      };
+    },
+    [customExercises, pushToast, user, workouts]
+  );
+
   const addWorkoutPlan = useCallback(
     async (input: Omit<WorkoutPlan, "id" | "userId" | "isDefault">): Promise<WorkoutPlan> => {
       const plan: WorkoutPlan = {
@@ -1456,6 +1574,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addCustomExercise,
     deleteCustomExercise,
     saveWorkoutSession,
+    importWorkoutSessions,
     deleteWorkoutSession,
     addWorkoutPlan,
     updateWorkoutPlan,

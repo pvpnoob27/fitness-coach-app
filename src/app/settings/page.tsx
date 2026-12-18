@@ -11,16 +11,18 @@ import {
   Save,
   Settings2,
   Trash2,
+  Upload,
   User as UserIcon,
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
+import { CsvImportPanel } from "@/components/settings/CsvImportPanel";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { compressImageToAvatarDataUrl } from "@/lib/avatar";
 import { GOAL_LABELS } from "@/lib/format";
 import type { StreakMode, TrainingGoal, WeightUnit } from "@/types";
 
-type SettingsTab = "design" | "training" | "body" | "account";
+type SettingsTab = "design" | "training" | "body" | "account" | "data";
 
 export default function SettingsPage() {
   const { user, updateProfile, signOut, pushToast, supabaseEnabled } = useApp();
@@ -49,6 +51,21 @@ export default function SettingsPage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatarUrl ?? null);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("tab");
+    if (
+      requested === "design" ||
+      requested === "training" ||
+      requested === "body" ||
+      requested === "account" ||
+      requested === "data"
+    ) {
+      setTab(requested);
+    }
+  }, []);
 
   useEffect(() => {
     if (!user) return;
@@ -128,6 +145,7 @@ export default function SettingsPage() {
     { id: "design", label: "Design & Themes", icon: Palette },
     { id: "training", label: "Training & Streak", icon: Settings2 },
     { id: "body", label: "Körperdaten", icon: Activity },
+    { id: "data", label: "Daten & Import", icon: Upload },
     { id: "account", label: "Konto & Profil", icon: UserIcon },
   ];
 
@@ -175,8 +193,11 @@ export default function SettingsPage() {
         </section>
       )}
 
+      {/* Tab 5: Data & CSV Import */}
+      {tab === "data" && <CsvImportPanel />}
+
       {/* Tabs 2–4 require user profile */}
-      {tab !== "design" && !user && (
+      {tab !== "design" && tab !== "data" && !user && (
         <div className="rounded-3xl border border-dashed border-border bg-surface p-10 text-center">
           <p className="text-base font-bold text-text-primary">Anmeldung erforderlich</p>
           <p className="mt-1 text-sm text-text-secondary">
@@ -191,7 +212,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab !== "design" && user && (
+      {tab !== "design" && tab !== "data" && user && (
         <form
           onSubmit={handleSave}
           className="space-y-6 rounded-3xl border border-border bg-surface p-5 sm:p-6"

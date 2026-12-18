@@ -30,8 +30,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, activeDraft, streakStats } = useApp();
 
-  // Auth page renders standalone cleanly
-  if (pathname === "/auth") {
+  // Auth pages render standalone cleanly
+  if (pathname.startsWith("/auth")) {
     return (
       <div className="min-h-screen bg-bg text-text-primary">
         {children}

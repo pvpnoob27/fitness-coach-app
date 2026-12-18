@@ -507,7 +507,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             "OAuth benötigt konfigurierte Supabase-Zugangsdaten in .env.local (siehe README.md).",
         };
       }
-      const redirectTo = `${window.location.origin}/auth/callback`;
+      const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+      const redirectTo = `${window.location.origin}${basePath}/auth/callback/`;
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: { redirectTo },

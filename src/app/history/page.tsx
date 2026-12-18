@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   Dumbbell,
+  ExternalLink,
   Play,
   Sparkles,
   StickyNote,
@@ -29,8 +30,16 @@ import { toDateKey } from "@/lib/streaks";
 const WEEKDAYS = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 
 export default function HistoryPage() {
-  const { workouts, user, deleteWorkoutSession, loadDemoData } = useApp();
+  const {
+    workouts,
+    user,
+    stravaStatus,
+    deleteWorkoutSession,
+    publishWorkoutToStrava,
+    loadDemoData,
+  } = useApp();
   const unit = user?.weightUnit ?? "kg";
+  const [postingStravaId, setPostingStravaId] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<"calendar" | "charts">("calendar");
   const [viewMonth, setViewMonth] = useState(() => {
@@ -275,6 +284,31 @@ export default function HistoryPage() {
                         <span className="inline-flex items-center gap-1 rounded-full bg-warning/20 px-2.5 py-0.5 text-[11px] font-bold text-warning">
                           <Trophy className="h-3 w-3" /> PR
                         </span>
+                      )}
+                      {session.stravaActivityId ? (
+                        <a
+                          href={`https://www.strava.com/activities/${session.stravaActivityId}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-full bg-[#fc4c02]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#fc4c02] hover:bg-[#fc4c02]/25"
+                        >
+                          Auf Strava <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : (
+                        stravaStatus.connected && (
+                          <button
+                            type="button"
+                            disabled={postingStravaId === session.id}
+                            onClick={async () => {
+                              setPostingStravaId(session.id);
+                              await publishWorkoutToStrava(session);
+                              setPostingStravaId(null);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#fc4c02]/35 bg-[#fc4c02]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#fc4c02] transition hover:bg-[#fc4c02] hover:text-white disabled:opacity-50"
+                          >
+                            {postingStravaId === session.id ? "Lädt..." : "Auf Strava posten"}
+                          </button>
+                        )
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-text-muted">

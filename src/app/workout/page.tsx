@@ -78,6 +78,7 @@ export default function WorkoutPage() {
     deleteWorkoutPlan,
     restoreDefaultPlans,
     hasHiddenDefaultPlans,
+    stravaStatus,
     pushToast,
   } = useApp();
 
@@ -92,8 +93,13 @@ export default function WorkoutPage() {
   const [editingPlan, setEditingPlan] = useState<WorkoutPlan | null>(null);
   const [saving, setSaving] = useState(false);
   const [shareToFeed, setShareToFeed] = useState(true);
+  const [postToStrava, setPostToStrava] = useState(true);
   const [pendingPhoto, setPendingPhoto] = useState<CompressedPhoto | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setPostToStrava(stravaStatus.autoPost);
+  }, [stravaStatus.autoPost]);
 
   const handlePhotoPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -402,6 +408,7 @@ export default function WorkoutPage() {
         caption: activeDraft.notes.trim(),
         visibility: "friends",
         photoUrl: uploadedPhotoUrl,
+        postToStrava: stravaStatus.connected && postToStrava,
       }
     );
     setPendingPhoto(null);
@@ -1000,6 +1007,25 @@ export default function WorkoutPage() {
             className="h-4 w-4 accent-[var(--accent)]"
           />
         </label>
+
+        {stravaStatus.connected && (
+          <label className="flex cursor-pointer items-center justify-between rounded-2xl border border-[#fc4c02]/30 bg-[#fc4c02]/5 px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-bold text-text-primary">
+                Automatisch auf Strava posten
+              </p>
+              <p className="text-[11px] text-text-muted">
+                Lädt Titel, Dauer, Übungen, Sätze & Volumen direkt in dein Strava-Profil hoch.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={postToStrava}
+              onChange={(e) => setPostToStrava(e.target.checked)}
+              className="h-4 w-4 accent-[#fc4c02]"
+            />
+          </label>
+        )}
       </div>
 
       <ExercisePickerModal

@@ -155,6 +155,7 @@ export interface WorkoutSession {
   durationSeconds: number;
   notes?: string;
   photoUrl?: string | null;
+  stravaActivityId?: number | null;
   exercises: WorkoutExerciseLog[];
   totalVolume: number;
   totalSets: number;

@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useApp } from "@/context/AppProvider";
+import { StravaConnectCard } from "@/components/settings/StravaConnectCard";
 import { detectLbsWeights, parseWorkoutCSV } from "@/lib/csvImport";
 import { downloadWorkoutsCSV } from "@/lib/csvExport";
 import { formatDuration, formatShortDate } from "@/lib/format";
@@ -130,6 +131,7 @@ export function CsvImportPanel() {
 
   return (
     <div className="space-y-5">
+    <StravaConnectCard />
     <div className="space-y-5 rounded-3xl border border-border bg-surface p-5 sm:p-6">
       <div>
         <h2 className="text-lg font-bold text-text-primary">Workouts aus CSV importieren</h2>

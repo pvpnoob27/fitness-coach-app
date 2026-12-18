@@ -23,6 +23,14 @@ import { DEFAULT_THEME, isValidTheme } from "@/lib/themes";
 import { calculateStreakStats, getPersonalBestWeight } from "@/lib/streaks";
 import { generateId } from "@/lib/format";
 import { deleteWorkoutPhotoByUrl } from "@/lib/workoutPhoto";
+import {
+  INITIAL_STRAVA_STATUS,
+  disconnectStravaAccount,
+  fetchStravaStatus,
+  publishSessionToStrava,
+  updateStravaAutoPostSetting,
+  type StravaStatus,
+} from "@/lib/strava";
 import { getSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 
 const STORAGE_KEYS = {
@@ -73,6 +81,7 @@ interface AppContextValue {
       caption?: string;
       visibility?: "friends" | "public";
       photoUrl?: string | null;
+      postToStrava?: boolean;
     }
   ) => Promise<WorkoutSession>;
   importWorkoutSessions: (
@@ -107,6 +116,12 @@ interface AppContextValue {
   toggleLikePost: (postId: string) => Promise<void>;
   addPostComment: (postId: string, content: string) => Promise<void>;
   deleteWorkoutPost: (postId: string) => Promise<void>;
+  // Strava Integration
+  stravaStatus: StravaStatus;
+  refreshStravaStatus: () => Promise<void>;
+  setStravaAutoPost: (autoPost: boolean) => Promise<void>;
+  disconnectStrava: () => Promise<void>;
+  publishWorkoutToStrava: (session: WorkoutSession) => Promise<boolean>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -214,6 +229,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [friendships, setFriendships] = useState<Friendship[]>([]);
   const [feedPosts, setFeedPosts] = useState<WorkoutPost[]>([]);
   const [socialLoading, setSocialLoading] = useState(false);
+  const [stravaStatus, setStravaStatus] = useState<StravaStatus>(INITIAL_STRAVA_STATUS);
+
+  const refreshStravaStatus = useCallback(async () => {
+    setStravaStatus((prev) => ({ ...prev, loading: true }));
+    const next = await fetchStravaStatus();
+    setStravaStatus(next);
+  }, []);
 
   const pushToast = useCallback((toast: Omit<ToastMessage, "id">) => {
     const id = generateId("toast");
@@ -450,6 +472,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const supabase = getSupabaseBrowserClient();
       if (!supabase) return;
 
+      if (!profile.id.startsWith("local-")) {
+        void refreshStravaStatus();
+      }
+
       try {
         const [{ data: dbWorkouts }, { data: dbCustomEx }, { data: dbPlans }] = await Promise.all([
           supabase
@@ -480,6 +506,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             durationSeconds: row.duration_seconds,
             notes: row.notes ?? undefined,
             photoUrl: row.photo_url ?? null,
+            stravaActivityId: row.strava_activity_id ? Number(row.strava_activity_id) : null,
             exercises: row.exercises ?? [],
             totalVolume: Number(row.total_volume ?? 0),
             totalSets: Number(row.total_sets ?? 0),
@@ -522,7 +549,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Keep local fallback seamlessly
       }
     },
-    [loadSocialForProfile]
+    [loadSocialForProfile, refreshStravaStatus]
   );
 
   useEffect(() => {
@@ -839,6 +866,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCustomPlans([]);
     setFriendships([]);
     setFeedPosts([]);
+    setStravaStatus(INITIAL_STRAVA_STATUS);
     setActiveDraft(null);
     pushToast({ title: "Abgemeldet", description: "Bis zur nächsten Einheit!", type: "info" });
   }, [pushToast]);
@@ -961,6 +989,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [feedPosts, user]
   );
 
+  const setStravaAutoPost = useCallback(
+    async (autoPost: boolean) => {
+      setStravaStatus((prev) => ({ ...prev, autoPost }));
+      const ok = await updateStravaAutoPostSetting(autoPost);
+      if (!ok) {
+        setStravaStatus((prev) => ({ ...prev, autoPost: !autoPost }));
+        pushToast({ title: "Einstellung konnte nicht gespeichert werden", type: "warning" });
+        return;
+      }
+      pushToast({
+        title: autoPost ? "Strava Auto-Post aktiviert" : "Strava Auto-Post pausiert",
+        type: "info",
+      });
+    },
+    [pushToast]
+  );
+
+  const disconnectStrava = useCallback(async () => {
+    const ok = await disconnectStravaAccount();
+    if (ok) {
+      setStravaStatus((prev) => ({
+        ...prev,
+        connected: false,
+        athleteName: null,
+        connectedAt: null,
+      }));
+      pushToast({ title: "Strava-Verbindung getrennt", type: "info" });
+    }
+  }, [pushToast]);
+
+  const publishWorkoutToStrava = useCallback(
+    async (session: WorkoutSession): Promise<boolean> => {
+      const res = await publishSessionToStrava(session, user?.weightUnit ?? "kg");
+      if (!res.ok) {
+        pushToast({
+          title: "Strava-Upload fehlgeschlagen",
+          description: res.error ?? "Bitte später erneut versuchen.",
+          type: "warning",
+        });
+        return false;
+      }
+
+      if (res.stravaActivityId) {
+        setWorkouts((prev) => {
+          const updated = prev.map((w) =>
+            w.id === session.id ? { ...w, stravaActivityId: res.stravaActivityId } : w
+          );
+          if (user) {
+            safeWriteJSON(`${STORAGE_KEYS.WORKOUTS_PREFIX}${user.id}`, updated);
+          }
+          return updated;
+        });
+      }
+
+      if (!res.alreadyPublished) {
+        pushToast({
+          title: "Auf Strava gepostet!",
+          description: session.title,
+          type: "success",
+        });
+      }
+      return true;
+    },
+    [pushToast, user]
+  );
+
   const saveWorkoutSession = useCallback(
     async (
       input: Omit<WorkoutSession, "id" | "userId">,
@@ -969,6 +1063,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         caption?: string;
         visibility?: "friends" | "public";
         photoUrl?: string | null;
+        postToStrava?: boolean;
       }
     ): Promise<WorkoutSession> => {
       const userId = user?.id ?? "local-guest-athlete";
@@ -1028,6 +1123,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
       }
 
+      if (shareOptions?.postToStrava && user && !user.id.startsWith("local-")) {
+        void publishWorkoutToStrava(session);
+      }
+
       if (prCount > 0) {
         pushToast({
           title: `Neuer Rekord! (${prCount} PR${prCount > 1 ? "s" : ""})`,
@@ -1048,7 +1147,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       return session;
     },
-    [createWorkoutPost, pushToast, user, workouts]
+    [createWorkoutPost, publishWorkoutToStrava, pushToast, user, workouts]
   );
 
   const deleteWorkoutSession = useCallback(
@@ -1635,6 +1734,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toggleLikePost,
     addPostComment,
     deleteWorkoutPost,
+    stravaStatus,
+    refreshStravaStatus,
+    setStravaAutoPost,
+    disconnectStrava,
+    publishWorkoutToStrava,
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

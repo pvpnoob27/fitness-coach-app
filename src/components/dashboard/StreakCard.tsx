@@ -82,16 +82,28 @@ export function StreakCard({ stats }: StreakCardProps) {
 
       {/* Signature Thick Coral -> Amber -> Lime Pill Progress Bar */}
       <div className="mt-5">
-        <div className="relative flex h-11 w-full items-center overflow-hidden rounded-full bg-surface-elevated p-1">
+        <div className="relative h-11 w-full overflow-hidden rounded-full bg-surface-elevated p-1">
           <div
-            className="bg-brand-gradient flex h-full min-w-[6.25rem] items-center justify-between rounded-full px-3.5 transition-all duration-500"
-            style={{ width: `${Math.max(pct, 24)}%` }}
-          >
-            <span className="text-xs font-bold text-[#14181f]">Wochenziel</span>
+            className="bg-brand-gradient absolute inset-y-1 left-1 rounded-full transition-all duration-500"
+            style={{
+              width:
+                pct >= 100
+                  ? "calc(100% - 0.5rem)"
+                  : `calc(${Math.max(pct, 28)}% - 0.25rem)`,
+            }}
+          />
+          <div className="relative z-10 flex h-full w-full items-center justify-between px-3.5">
+            <span className="whitespace-nowrap text-xs font-bold text-[#14181f]">
+              Wochenziel
+            </span>
+            <span
+              className={`shrink-0 whitespace-nowrap text-xs font-bold tabular-nums ${
+                pct >= 85 ? "text-[#14181f]" : "text-text-primary"
+              }`}
+            >
+              {stats.workoutsThisWeek} / {stats.weeklyGoal}
+            </span>
           </div>
-          <span className="ml-auto pr-3.5 text-xs font-bold tabular-nums text-text-primary">
-            {stats.workoutsThisWeek} / {stats.weeklyGoal}
-          </span>
         </div>
       </div>
 

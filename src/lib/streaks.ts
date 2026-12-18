@@ -20,13 +20,30 @@ export function getWeekKey(date: Date): string {
   return toDateKey(getStartOfISOWeek(date));
 }
 
+function parseLocalDateOnly(isoDate?: string | null): Date | null {
+  if (!isoDate) return null;
+  const parts = isoDate.slice(0, 10).split("-").map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
+  return new Date(parts[0], parts[1] - 1, parts[2]);
+}
+
 export function calculateStreakStats(
   workouts: WorkoutSession[],
   weeklyGoal: number,
-  mode: StreakMode
+  mode: StreakMode,
+  options?: {
+    streakStartOverride?: string | null;
+    streakProtectedUntil?: string | null;
+  }
 ): StreakStats {
   const now = new Date();
   const safeWeeklyGoal = Math.max(1, Math.min(7, weeklyGoal || 3));
+
+  const overrideStart = parseLocalDateOnly(options?.streakStartOverride);
+  const protectedEnd =
+    parseLocalDateOnly(options?.streakProtectedUntil) ??
+    new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const hasProtection = Boolean(overrideStart && overrideStart <= protectedEnd);
 
   const dayCounts = new Map<string, number>();
   const weekCounts = new Map<string, number>();
@@ -54,15 +71,20 @@ export function calculateStreakStats(
   }
 
   if (mode === "daily") {
+    const isProtectedDay = (d: Date) =>
+      hasProtection && overrideStart !== null && d >= overrideStart && d <= protectedEnd;
+    const isDayActive = (d: Date) => dayCounts.has(toDateKey(d)) || isProtectedDay(d);
+
     // Current daily streak: consecutive days ending today or yesterday
     let currentStreak = 0;
     const cursor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    if (!dayCounts.has(toDateKey(cursor))) {
+    if (!isDayActive(cursor)) {
       cursor.setDate(cursor.getDate() - 1);
     }
-    while (dayCounts.has(toDateKey(cursor))) {
+    while (isDayActive(cursor)) {
       currentStreak++;
       cursor.setDate(cursor.getDate() - 1);
+      if (currentStreak > 3650) break;
     }
 
     // Longest daily streak
@@ -96,17 +118,27 @@ export function calculateStreakStats(
     };
   }
 
-  // Weekly mode: counts consecutive ISO weeks where workouts >= weeklyGoal.
-  // If current week hasn't reached goal yet, streak continues from last week.
+  // Weekly mode: counts consecutive ISO weeks where workouts >= weeklyGoal (or protected by Streak Savers).
+  const overrideWeekStart = overrideStart ? getStartOfISOWeek(overrideStart) : null;
+  const protectedWeekEnd = getStartOfISOWeek(protectedEnd);
+  const isProtectedWeek = (weekStart: Date) =>
+    hasProtection &&
+    overrideWeekStart !== null &&
+    weekStart >= overrideWeekStart &&
+    weekStart <= protectedWeekEnd;
+  const isWeekMet = (weekStart: Date) =>
+    (weekCounts.get(toDateKey(weekStart)) ?? 0) >= safeWeeklyGoal || isProtectedWeek(weekStart);
+
   let currentStreak = 0;
   const weekCursor = getStartOfISOWeek(now);
-  if ((weekCounts.get(toDateKey(weekCursor)) ?? 0) >= safeWeeklyGoal) {
+  if (isWeekMet(weekCursor)) {
     currentStreak++;
   }
   weekCursor.setDate(weekCursor.getDate() - 7);
-  while ((weekCounts.get(toDateKey(weekCursor)) ?? 0) >= safeWeeklyGoal) {
+  while (isWeekMet(weekCursor)) {
     currentStreak++;
     weekCursor.setDate(weekCursor.getDate() - 7);
+    if (currentStreak > 520) break;
   }
 
   // Longest weekly streak

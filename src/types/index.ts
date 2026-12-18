@@ -48,6 +48,8 @@ export interface UserProfile {
   bodyWeightKg?: number | null;
   heightCm?: number | null;
   age?: number | null;
+  streakStartOverride?: string | null;
+  streakProtectedUntil?: string | null;
   createdAt: string;
 }
 

@@ -552,6 +552,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   bodyWeightKg: prof.body_weight_kg,
                   heightCm: prof.height_cm,
                   age: prof.age,
+                  streakStartOverride: prof.streak_start_override ?? null,
+                  streakProtectedUntil: prof.streak_protected_until ?? null,
                   createdAt: prof.created_at,
                 }
               : createDefaultProfile(
@@ -755,6 +757,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 bodyWeightKg: prof.body_weight_kg,
                 heightCm: prof.height_cm,
                 age: prof.age,
+                streakStartOverride: prof.streak_start_override ?? null,
+                streakProtectedUntil: prof.streak_protected_until ?? null,
                 createdAt: prof.created_at,
               }
             : createDefaultProfile(data.user.id, cleanEmail, cleanEmail.split("@")[0], theme);
@@ -1545,9 +1549,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       calculateStreakStats(
         workouts,
         user?.weeklyGoal ?? 3,
-        user?.streakMode ?? "weekly"
+        user?.streakMode ?? "weekly",
+        {
+          streakStartOverride: user?.streakStartOverride,
+          streakProtectedUntil: user?.streakProtectedUntil,
+        }
       ),
-    [workouts, user?.weeklyGoal, user?.streakMode]
+    [
+      workouts,
+      user?.weeklyGoal,
+      user?.streakMode,
+      user?.streakStartOverride,
+      user?.streakProtectedUntil,
+    ]
   );
 
   const value: AppContextValue = {

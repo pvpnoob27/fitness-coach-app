@@ -50,6 +50,7 @@ export interface UserProfile {
   age?: number | null;
   streakStartOverride?: string | null;
   streakProtectedUntil?: string | null;
+  isAdmin?: boolean;
   createdAt: string;
 }
 

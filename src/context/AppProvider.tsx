@@ -554,6 +554,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   age: prof.age,
                   streakStartOverride: prof.streak_start_override ?? null,
                   streakProtectedUntil: prof.streak_protected_until ?? null,
+                  isAdmin: Boolean(prof.is_admin),
                   createdAt: prof.created_at,
                 }
               : createDefaultProfile(
@@ -759,6 +760,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 age: prof.age,
                 streakStartOverride: prof.streak_start_override ?? null,
                 streakProtectedUntil: prof.streak_protected_until ?? null,
+                isAdmin: Boolean(prof.is_admin),
                 createdAt: prof.created_at,
               }
             : createDefaultProfile(data.user.id, cleanEmail, cleanEmail.split("@")[0], theme);

@@ -10,6 +10,7 @@ import {
   Palette,
   Save,
   Settings2,
+  ShieldCheck,
   Trash2,
   Upload,
   User as UserIcon,
@@ -17,12 +18,13 @@ import {
 import { useApp } from "@/context/AppProvider";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
 import { CsvImportPanel } from "@/components/settings/CsvImportPanel";
+import { AdminDashboardPanel } from "@/components/settings/AdminDashboardPanel";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { compressImageToAvatarDataUrl } from "@/lib/avatar";
 import { GOAL_LABELS } from "@/lib/format";
 import type { StreakMode, TrainingGoal, WeightUnit } from "@/types";
 
-type SettingsTab = "design" | "training" | "body" | "account" | "data";
+type SettingsTab = "design" | "training" | "body" | "account" | "data" | "admin";
 
 export default function SettingsPage() {
   const { user, updateProfile, signOut, pushToast, supabaseEnabled } = useApp();
@@ -61,11 +63,12 @@ export default function SettingsPage() {
       requested === "training" ||
       requested === "body" ||
       requested === "account" ||
-      requested === "data"
+      requested === "data" ||
+      (requested === "admin" && user?.isAdmin)
     ) {
       setTab(requested);
     }
-  }, []);
+  }, [user?.isAdmin]);
 
   useEffect(() => {
     if (!user) return;
@@ -147,6 +150,7 @@ export default function SettingsPage() {
     { id: "body", label: "Körperdaten", icon: Activity },
     { id: "data", label: "Daten & Import", icon: Upload },
     { id: "account", label: "Konto & Profil", icon: UserIcon },
+    ...(user?.isAdmin ? [{ id: "admin" as SettingsTab, label: "Admin", icon: ShieldCheck }] : []),
   ];
 
   return (
@@ -196,8 +200,11 @@ export default function SettingsPage() {
       {/* Tab 5: Data & CSV Import */}
       {tab === "data" && <CsvImportPanel />}
 
+      {/* Tab 6: Admin Dashboard (exclusively for isAdmin users) */}
+      {tab === "admin" && user?.isAdmin && <AdminDashboardPanel />}
+
       {/* Tabs 2–4 require user profile */}
-      {tab !== "design" && tab !== "data" && !user && (
+      {tab !== "design" && tab !== "data" && tab !== "admin" && !user && (
         <div className="rounded-3xl border border-dashed border-border bg-surface p-10 text-center">
           <p className="text-base font-bold text-text-primary">Anmeldung erforderlich</p>
           <p className="mt-1 text-sm text-text-secondary">
@@ -212,7 +219,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab !== "design" && tab !== "data" && user && (
+      {tab !== "design" && tab !== "data" && tab !== "admin" && user && (
         <form
           onSubmit={handleSave}
           className="space-y-6 rounded-3xl border border-border bg-surface p-5 sm:p-6"

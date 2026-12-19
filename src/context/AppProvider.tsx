@@ -280,11 +280,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         let profileMap = new Map<string, FriendProfile>();
         if (otherIds.length > 0) {
-          const { data: otherProfs } = await supabase
-            .from("profiles")
-            .select("id, display_name, username, avatar_url, goal, bio")
-            .in("id", otherIds);
-          for (const p of otherProfs ?? []) {
+          const { data: otherProfs } = await supabase.rpc("get_public_profiles_by_ids", {
+            target_ids: otherIds,
+          });
+          for (const p of (otherProfs ?? []) as Array<{
+            id: string;
+            display_name: string;
+            username: string | null;
+            avatar_url: string | null;
+            goal: FriendProfile["goal"];
+            bio: string | null;
+          }>) {
             profileMap.set(p.id, {
               id: p.id,
               displayName: p.display_name,
@@ -1434,14 +1440,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       const supabase = getSupabaseBrowserClient();
       if (supabase && user && !user.id.startsWith("local-")) {
-        const { data } = await supabase
-          .from("profiles")
-          .select("id, display_name, username, avatar_url, goal, bio")
-          .neq("id", user.id)
-          .or(`display_name.ilike.%${q}%,username.ilike.%${q}%`)
-          .limit(15);
+        const { data } = await supabase.rpc("search_public_profiles", {
+          search_query: q,
+        });
 
-        return (data ?? []).map((p) => ({
+        return ((data ?? []) as Array<{
+          id: string;
+          display_name: string;
+          username: string | null;
+          avatar_url: string | null;
+          goal: FriendProfile["goal"];
+          bio: string | null;
+        }>).map((p) => ({
           id: p.id,
           displayName: p.display_name,
           username: p.username || makeDefaultUsername(p.display_name, p.id),

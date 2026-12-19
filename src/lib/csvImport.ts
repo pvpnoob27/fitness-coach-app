@@ -2,6 +2,7 @@ import type {
   EquipmentType,
   Exercise,
   MuscleGroup,
+  SetType,
   WorkoutExerciseLog,
   WorkoutSession,
   WorkoutSet,
@@ -79,6 +80,32 @@ const EXERCISE_NAME_ALIASES: Record<string, string> = {
   skifahren: "cardio-skiing",
   "schlitten schieben": "cardio-sled-push",
   radfahren: "cardio-cycling",
+  // Hevy German exercise names
+  "beinpresse sitzend": "leg-press-horizontal",
+  "hüftadduktion (maschine)": "hip-adductor-machine",
+  "hüftabduktion (maschine)": "hip-abductor-machine",
+  "trizeps-pushdown (kabelzug)": "tricep-pushdown-bar",
+  "trizeps-pushdown mit seil (kabelzug)": "tricep-pushdown-rope",
+  "einarmiges seitheben (kabelzug)": "lateral-raise-cable",
+  butterfly: "butterfly-machine",
+  "brustpresse (maschine)": "chest-press-machine",
+  "preacher curl (maschine)": "preacher-curl-machine",
+  "latzug - enger griff (kabelzug)": "lat-pulldown-close-v",
+  "latzug (kabelzug)": "lat-pulldown-wide",
+  "rudern sitzend (maschine)": "chest-supported-row",
+  "sitzendes rudern - stangengriff (kabelzug)": "seated-cable-row-wide",
+  "reverse fliegende (maschine)": "reverse-butterfly-machine",
+  "dip-maschine sitzend": "seated-dip-machine",
+  hyperextension: "back-extension",
+  "bankdrücken (kurzhantel)": "flat-db-press",
+  "schulterpresse (kurzhantel)": "seated-db-shoulder-press",
+  "schulterheben (kurzhantel)": "db-shrugs",
+  "bizepscurl (kabelzug)": "cable-curl-bar",
+  "crunch am kabelzug": "cable-crunch",
+  "face pull": "face-pulls-cable",
+  laufband: "cardio-running",
+  gehen: "cardio-running",
+  "rumänisches kreuzheben (multipresse)": "romanian-deadlift-barbell",
 };
 
 function normalizeKey(value: string): string {
@@ -206,13 +233,58 @@ function parseDurationString(raw: string): number {
   return 0;
 }
 
+const MONTH_MAP: Record<string, number> = {
+  jan: 0, januar: 0, january: 0,
+  feb: 1, februar: 1, february: 1,
+  mär: 2, maerz: 2, märz: 2, mar: 2, march: 2,
+  apr: 3, april: 3,
+  mai: 4, may: 4,
+  jun: 5, juni: 5, june: 5,
+  jul: 6, juli: 6, july: 6,
+  aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8,
+  okt: 9, oktober: 9, oct: 9, october: 9,
+  nov: 10, november: 10,
+  dez: 11, dezember: 11, dec: 11, december: 11,
+};
+
 function parseTimestamp(raw: string): Date | null {
   const clean = (raw || "").trim();
   if (!clean) return null;
-  // "2024-09-07 09:37:26" -> ISO-like local date
+
+  // Format: "18 Dez. 2026, 16:43" or "30 Sept. 2026, 07:21" (Hevy DE/EN)
+  const hevyMatch = clean.match(
+    /^(\d{1,2})\.?\s+([A-Za-zÄÖÜäöü]+)\.?\s+(\d{4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/
+  );
+  if (hevyMatch) {
+    const day = Number(hevyMatch[1]);
+    const monthKey = hevyMatch[2].toLowerCase().replace(/\.$/, "");
+    const month = MONTH_MAP[monthKey];
+    const year = Number(hevyMatch[3]);
+    const hour = Number(hevyMatch[4]);
+    const minute = Number(hevyMatch[5]);
+    const second = hevyMatch[6] ? Number(hevyMatch[6]) : 0;
+    if (month !== undefined) {
+      const parsed = new Date(year, month, day, hour, minute, second);
+      if (!Number.isNaN(parsed.getTime())) return parsed;
+    }
+  }
+
+  // Format: "2024-09-07 09:37:26" -> ISO-like local date
   const isoCandidate = clean.includes("T") ? clean : clean.replace(" ", "T");
   const d = new Date(isoCandidate);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function parseSetType(rawSetType: string, rawSupersetId: string): SetType | undefined {
+  const t = (rawSetType || "").trim().toLowerCase();
+  if (t === "warmup" || t === "warm-up" || t === "w") return "warmup";
+  if (t === "dropset" || t === "drop" || t === "d") return "dropset";
+  if (t === "failure" || t === "f") return "failure";
+  if (t === "superset" || t === "s" || (rawSupersetId && rawSupersetId.trim() !== "")) {
+    return "superset";
+  }
+  return "normal";
 }
 
 function roundWeight(val: number): number {
@@ -263,7 +335,13 @@ export function detectLbsWeights(rawText: string): boolean {
   const rows = parseCSVRows(rawText);
   if (rows.length < 2) return false;
   const headers = rows[0].map((h) => h.trim().toLowerCase());
-  const weightIdx = headers.findIndex((h) => h.includes("gewicht") || h === "weight");
+  // If header explicitly declares kg (e.g. Hevy's "weight_kg"), never treat as lbs
+  if (headers.some((h) => h === "weight_kg" || h.includes("(kg)"))) {
+    return false;
+  }
+  const weightIdx = headers.findIndex(
+    (h) => h.includes("gewicht") || h === "weight" || h === "weight_lbs"
+  );
   if (weightIdx === -1) return false;
 
   let suspiciousCount = 0;
@@ -308,20 +386,30 @@ export function parseWorkoutCSV(
   }
 
   const headers = rows[0].map((h) => h.trim().toLowerCase());
-  const col = (candidates: string[]) =>
-    headers.findIndex((h) => candidates.some((c) => h === c || h.includes(c)));
+  const col = (candidates: string[]) => {
+    // Prefer exact header match first, then substring match
+    for (const c of candidates) {
+      const exact = headers.findIndex((h) => h === c);
+      if (exact !== -1) return exact;
+    }
+    return headers.findIndex((h) => candidates.some((c) => h.includes(c)));
+  };
 
-  const idxDate = col(["datum", "date"]);
-  const idxDuration = col(["dauer", "duration"]);
+  const idxDate = col(["datum", "start_time", "start time", "date"]);
+  const idxEndTime = col(["end_time", "end time"]);
+  const idxDuration = col(["dauer", "workout duration", "duration"]);
   const idxTitle = col(["trainingsname", "workout name", "title"]);
-  const idxExercise = col(["übungsname", "exercise name", "exercise"]);
-  const idxSetOrder = col(["satzanordnung", "set order", "set"]);
-  const idxWeight = col(["gewicht", "weight"]);
-  const idxReps = col(["wdh", "reps"]);
-  const idxDistance = col(["distanz", "distance"]);
-  const idxSeconds = col(["sekunden", "seconds"]);
+  const idxDescription = col(["description", "beschreibung"]);
+  const idxExercise = col(["übungsname", "exercise_title", "exercise name", "exercise"]);
+  const idxSetOrder = col(["satzanordnung", "set_index", "set order", "set_order"]);
+  const idxSetType = col(["set_type", "set type", "satztyp"]);
+  const idxSupersetId = col(["superset_id", "superset"]);
+  const idxWeight = col(["gewicht", "weight_kg", "weight_lbs", "weight"]);
+  const idxReps = col(["wdh.", "wdh", "reps"]);
+  const idxDistance = col(["distanz", "distance_km", "distance"]);
+  const idxSeconds = col(["sekunden", "duration_seconds", "seconds"]);
   const idxRpe = col(["rpe"]);
-  const idxNotes = col(["notizen", "notes"]);
+  const idxNotes = col(["notizen", "exercise_notes", "notes"]);
 
   const detectedLbsExport = detectLbsWeights(rawText);
 
@@ -348,6 +436,7 @@ export function parseWorkoutCSV(
     distance: number;
     seconds: number;
     rpe: number | null;
+    setType?: SetType;
     notes: string;
   }
 
@@ -355,6 +444,7 @@ export function parseWorkoutCSV(
     date: Date;
     durationSeconds: number;
     rawTitle: string;
+    description: string;
     exercises: Map<string, { rawName: string; sets: RawSetRow[]; notes: Set<string> }>;
   }
 
@@ -373,18 +463,28 @@ export function parseWorkoutCSV(
     if (!date) continue;
 
     const rawTitle = idxTitle >= 0 ? (r[idxTitle] ?? "").trim() : "";
-    const rawDuration = idxDuration >= 0 ? r[idxDuration] ?? "" : "";
+    const rawDescription = idxDescription >= 0 ? (r[idxDescription] ?? "").trim() : "";
+    const rawDuration =
+      idxDuration >= 0 && idxDuration !== idxSeconds ? (r[idxDuration] ?? "") : "";
+    const rawEndTime = idxEndTime >= 0 ? (r[idxEndTime] ?? "") : "";
     const sessionKey = `${rawDate.trim()}|${rawTitle}`;
 
     let group = grouped.get(sessionKey);
     if (!group) {
-      const parsedDur = parseDurationString(rawDuration);
+      let parsedDur = parseDurationString(rawDuration);
+      if (parsedDur <= 0 && rawEndTime) {
+        const endDate = parseTimestamp(rawEndTime);
+        if (endDate && endDate > date) {
+          parsedDur = Math.round((endDate.getTime() - date.getTime()) / 1000);
+        }
+      }
       // Cap obviously forgotten timers (> 6h) to 60 min estimate while keeping real durations
       const safeDuration = parsedDur > 6 * 3600 ? 3600 : parsedDur;
       group = {
         date,
         durationSeconds: safeDuration,
         rawTitle,
+        description: rawDescription,
         exercises: new Map(),
       };
       grouped.set(sessionKey, group);
@@ -404,6 +504,10 @@ export function parseWorkoutCSV(
     const rpeVal = idxRpe >= 0 ? Number((r[idxRpe] ?? "").replace(",", ".")) : NaN;
     const rpe = Number.isFinite(rpeVal) && rpeVal >= 5 && rpeVal <= 10 ? rpeVal : null;
     const setOrder = idxSetOrder >= 0 ? Number(r[idxSetOrder] ?? 0) || 0 : 0;
+    const setType = parseSetType(
+      idxSetType >= 0 ? (r[idxSetType] ?? "") : "",
+      idxSupersetId >= 0 ? (r[idxSupersetId] ?? "") : ""
+    );
     const note = idxNotes >= 0 ? (r[idxNotes] ?? "").trim() : "";
 
     if (distance > 0 || seconds > 0) cardioSetsCount++;
@@ -422,6 +526,7 @@ export function parseWorkoutCSV(
       distance,
       seconds,
       rpe,
+      setType,
       notes: note,
     });
     if (note) exGroup.notes.add(note);
@@ -478,6 +583,7 @@ export function parseWorkoutCSV(
           weight: s.weight,
           reps: s.reps,
           rpe: s.rpe,
+          setType: s.setType,
           distance: s.distance > 0 ? s.distance : null,
           durationSeconds: s.seconds > 0 ? s.seconds : null,
           completed: true,
@@ -522,6 +628,7 @@ export function parseWorkoutCSV(
       startedAt,
       completedAt,
       durationSeconds: group.durationSeconds > 0 ? group.durationSeconds : 1800,
+      notes: group.description || undefined,
       exercises: exerciseLogs,
       totalVolume: Math.round(sessionVolume * 10) / 10,
       totalSets: sessionSets,

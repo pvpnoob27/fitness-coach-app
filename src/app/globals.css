@@ -192,6 +192,15 @@ h3 {
   letter-spacing: -0.025em;
 }
 
+/* Prevent iOS Safari auto-zoom when focusing inputs/selects/textareas (<16px triggers zoom) */
+@media screen and (max-width: 768px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
 .bg-brand-gradient {
   background-image: var(--brand-gradient);
 }

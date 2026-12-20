@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Activity,
   ArrowLeft,
   Chrome,
   Github,
@@ -16,6 +15,8 @@ import {
 import { useApp } from "@/context/AppProvider";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
 
+const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+
 export default function AuthPage() {
   const router = useRouter();
   const { signIn, signUp, signInWithOAuth, supabaseEnabled } = useApp();
@@ -24,12 +25,19 @@ export default function AuthPage() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (mode === "register" && !acceptedTerms) {
+      setError("Bitte akzeptiere die Nutzungsbedingungen und Datenschutzerklärung.");
+      return;
+    }
+
     setSubmitting(true);
 
     const res =
@@ -67,9 +75,11 @@ export default function AuthPage() {
 
       <div className="w-full max-w-md rounded-3xl border border-border bg-surface p-6 shadow-2xl sm:p-8">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-accent text-accent-foreground shadow-md">
-            <Activity className="h-6 w-6" />
-          </div>
+          <img
+            src={`${basePath}/icon-192.png`}
+            alt="PulseCoach Logo"
+            className="mb-3 h-14 w-14 rounded-2xl shadow-md"
+          />
           <h1 className="text-2xl font-bold tracking-tight text-text-primary">
             {mode === "login" ? "Willkommen zurück" : "Konto erstellen"}
           </h1>
@@ -167,6 +177,39 @@ export default function AuthPage() {
             </div>
           </div>
 
+          {mode === "register" && (
+            <label
+              htmlFor="accept-terms"
+              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-surface-elevated/60 p-3 text-xs text-text-secondary"
+            >
+              <input
+                id="accept-terms"
+                type="checkbox"
+                required
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded accent-accent"
+              />
+              <span className="leading-relaxed">
+                Ich akzeptiere die{" "}
+                <Link
+                  href="/terms"
+                  className="font-semibold text-text-primary underline hover:text-accent"
+                >
+                  Nutzungsbedingungen
+                </Link>{" "}
+                (inkl. Trainingshinweis) und habe die{" "}
+                <Link
+                  href="/privacy"
+                  className="font-semibold text-text-primary underline hover:text-accent"
+                >
+                  Datenschutzerklärung
+                </Link>{" "}
+                zur Kenntnis genommen.
+              </span>
+            </label>
+          )}
+
           {error && (
             <div className="rounded-xl border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs font-medium text-danger">
               {error}
@@ -226,6 +269,16 @@ export default function AuthPage() {
               </>
             )}
           </p>
+        </div>
+
+        <div className="mt-4 flex items-center justify-center gap-3 text-xs text-text-muted">
+          <Link href="/privacy" className="transition hover:text-text-primary hover:underline">
+            Datenschutz
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link href="/terms" className="transition hover:text-text-primary hover:underline">
+            Nutzungsbedingungen
+          </Link>
         </div>
       </div>
     </div>

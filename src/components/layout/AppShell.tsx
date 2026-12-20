@@ -38,6 +38,8 @@ const PAGE_TITLES: Record<string, string> = {
   "/history": "Kalender",
   "/settings": "Einstellungen",
   "/profile": "Profil",
+  "/privacy": "Datenschutz",
+  "/terms": "Nutzungsbedingungen",
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -71,6 +73,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen text-text-primary">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:bg-accent focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-accent-foreground focus:shadow-lg"
+      >
+        Zum Hauptinhalt springen
+      </a>
+
       {/* Desktop Sidebar — sleek floating studio aesthetic */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-surface/85 backdrop-blur-xl md:flex">
         <Link href="/" className="flex h-20 items-center gap-3 px-5">
@@ -263,8 +272,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <main className="min-h-[calc(100vh-4rem)] pb-28 md:ml-64 md:pb-12">
-        <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6 md:py-7">{children}</div>
+      <main id="main-content" className="min-h-[calc(100vh-4rem)] pb-28 md:ml-64 md:pb-12">
+        <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6 md:py-7">
+          {children}
+          <footer className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-4 text-[11px] text-text-muted">
+            <span>PulseCoach · Keine Tracking-Cookies</span>
+            <div className="flex items-center gap-3">
+              <Link href="/privacy" className="transition hover:text-text-primary hover:underline">
+                Datenschutz
+              </Link>
+              <span aria-hidden="true">·</span>
+              <Link href="/terms" className="transition hover:text-text-primary hover:underline">
+                Nutzungsbedingungen
+              </Link>
+            </div>
+          </footer>
+        </div>
       </main>
 
       {/* Signature Dark Floating Bottom Navigation Dock with Active White Pill (Mobile) */}
